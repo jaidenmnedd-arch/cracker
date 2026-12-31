@@ -20,7 +20,7 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
   summed as zero. Its order must match `NUTRIENTS` in the converter.
 - Daily protein/carb/fat targets are in `Body.macros`.
 - `tools/build_food_db.py`: FNDDS JSON, three current restaurant CSVs (dailyappslab, then Coach Score
-  "official" rows, then NutriScan calories-only) and MenuStat (only for chains with nothing current)
+  "official" rows, then NutriScan calories-only)
   to `assets/foods.db` (generated, not committed). CC BY 4.0 credit must stay in Settings and README.
   `tools/test_build.py` tests it. `norm()` there must match `Text.norm()`.
 - `.github/workflows/build.yml`: downloads data, builds, publishes the APK as a Release.
@@ -58,8 +58,10 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
   `tools/additions.csv` holds the items the owner named. Some alcohol values are rough and labelled so.
   Never tested on the real USDA file; its column names are from memory of the format.
 
+- 2026-12-31: owner approved pushing everything and asked to remove the old restaurant entries, so
+  MenuStat (2017-2018) is no longer downloaded or used. Do not bring old menu data back.
+
 ## Reasonable next steps
-1. After the owner approves a push: check the Actions log counts, and that upgrading keeps the log.
-2. Ask whether to drop the "old numbers" restaurant entries entirely.
+1. Check the Actions log counts for the new data, and that upgrading on the phone keeps the log.
 3. Fix whatever the phone test turns up.
 4. Export/backup of the log. Editing saved meals. Logging to a past day.

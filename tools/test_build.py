@@ -11,10 +11,6 @@ FNDDS = {"SurveyFoods": [
      "foodPortions": [{"portionDescription": "1 cup", "gramWeight": 158}]},
 ]}
 # Header lines copied from the real files.
-OLD = ("Year,restaurant,Item_Name,Serving_Size,Serving_Size_Unit,Calories,Protein,Sodium\n"
-       "2018,McDonald's,Big Mac,,,540,25,950\n"
-       "2017,Old Diner,Pie,,,400,4,200\n"
-       "2018,Old Diner,Pie,200,g,410,4,210\n")
 PROTEIN = ("chain,item,meal,calories,protein_g,protein_g_per_100_kcal,carbs_g,fat_g,sodium_mg,sugars_g,"
            "caffeine_mg,note,source,source_url,date_read\n"
            "McDonald's,Big Mac,lunch,580,25,4.3,45,34,1060,9,,,x,http://x,2026-10-20\n")
@@ -37,10 +33,10 @@ class BuildTest(unittest.TestCase):
                 return path
 
             out = os.path.join(d, "new/o.db")
-            counts = build(write("f.json", json.dumps(FNDDS)), write("m.csv", OLD), out,
+            counts = build(write("f.json", json.dumps(FNDDS)), out,
                            protein=write("p.csv", PROTEIN), coach=write("c.csv", COACH),
                            nutriscan=write("n.csv", NUTRISCAN))
-            self.assertEqual(counts, {"usda": 2, "recent": 3, "old": 1})
+            self.assertEqual(counts, {"usda": 2, "recent": 3})
             db = sqlite3.connect(out)
 
             def units(name):
@@ -65,7 +61,6 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(food("Big Mac")[3]["sodium"], "1060")
             self.assertEqual(food("Chicken")[2], "Chipotle (2026 menu)")
             self.assertEqual(food("Mozzarella Sticks")[:3], (860, None, "Applebee's (2026 menu)"))
-            self.assertEqual(food("Pie")[:3], (410, 4, "Old Diner (old 2018 numbers)"))
             db.close()
 
     def test_brands(self):
@@ -84,13 +79,11 @@ class BuildTest(unittest.TestCase):
             with zipfile.ZipFile(z, "w") as archive:
                 for name, text in files.items():
                     archive.writestr("top/" + name, text)
-            f, m, out = (os.path.join(d, n) for n in ("f.json", "m.csv", "o.db"))
+            f, out = (os.path.join(d, n) for n in ("f.json", "o.db"))
             with open(f, "w") as handle:
                 json.dump(FNDDS, handle)
-            with open(m, "w") as handle:
-                handle.write(OLD)
             extra = os.path.join(os.path.dirname(os.path.abspath(__file__)), "additions.csv")
-            counts = build(f, m, out, branded_zip=z, additions=extra)
+            counts = build(f, out, branded_zip=z, additions=extra)
             self.assertEqual((counts["branded"], counts["additions"]), (1, 19))
             db = sqlite3.connect(out)
             # Only the newer label, with per-100 g numbers turned into per-serving ones.

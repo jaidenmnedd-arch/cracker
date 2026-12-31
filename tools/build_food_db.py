@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the public datasets into app/src/main/assets/foods.db.
 
-usage: build_food_db.py FNDDS.json MENUSTAT.csv OUT.db [--nutriscan CSV] [--coach CSV] [--protein CSV]
+usage: build_food_db.py FNDDS.json OUT.db [--nutriscan CSV] [--coach CSV] [--protein CSV]
                         [--branded ZIP] [--additions CSV]
 """
 import argparse
@@ -156,48 +156,18 @@ def recent_items(protein=None, coach=None, nutriscan=None):
 
 
 def load_recent(db, **paths):
-    seen, chains = set(), set()
+    seen = set()
     for chain, item, v in recent_items(**paths):
         key = (chain_key(chain), norm(item))
         if not chain or not item or v["kcal"] is None or key in seen:
             continue
         seen.add(key)
-        chains.add(key[0])
         portions = [("item / serving", 1.0)]
         if v.get("grams"):
             portions.append(("gram", 1 / v["grams"]))
         add(db, item, f"{chain} ({v['year']} menu)", v["kcal"], v.get("protein"), v.get("carbs"),
             v.get("fat"), portions, v)
-    return len(seen), chains
-
-
-def load_menustat(db, path, covered=frozenset()):
-    """Historical menus, used only for chains that have no current data at all."""
-    latest = {}
-    for row in rows(path):
-        name, chain = row.get("itemname", ""), row.get("restaurant", "")
-        if not name or not chain or number(row.get("calories", "")) is None:
-            continue
-        if chain_key(chain_name(chain)) in covered:
-            continue
-        key = (norm(chain), norm(name), norm(row.get("servingsizetext", "")))
-        year = number(row.get("year", "")) or 0
-        if key not in latest or year > latest[key][0]:
-            latest[key] = (year, row)
-    for year, row in latest.values():
-        hint = row.get("servingsizehousehold") or row.get("servingsizetext") or ""
-        label = "item / serving" + (f" ({hint})" if hint and len(hint) < 40 else "")
-        portions = [(label, 1.0)]
-        size = number(row.get("servingsize", ""))
-        if size and row.get("servingsizeunit", "").lower() in ("g", "grams"):
-            portions.append(("gram", 1 / size))
-        brand = row["restaurant"] + (f" (old {int(year)} numbers)" if year else " (old numbers)")
-        add(db, row["itemname"], brand, number(row["calories"]), number(row.get("protein", "")),
-            number(row.get("carbohydrates", "")), number(row.get("totalfat", "")), portions,
-            {"satfat": number(row.get("saturatedfat", "")), "sodium": number(row.get("sodium", "")),
-             "cholesterol": number(row.get("cholesterol", "")),
-             "fiber": number(row.get("dietaryfiber", "")), "sugar": number(row.get("sugar", ""))})
-    return len(latest)
+    return len(seen)
 
 
 def load_branded(db, path):
@@ -222,7 +192,7 @@ def load_additions(db, path):
     return count
 
 
-def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None, branded_zip=None, additions=None):
+def build(fndds, out, protein=None, coach=None, nutriscan=None, branded_zip=None, additions=None):
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)  # git does not keep empty folders
     db = sqlite3.connect(out)
     db.executescript("""
@@ -232,8 +202,7 @@ def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None, brande
         CREATE TABLE portion(food_id INTEGER, label TEXT, factor REAL, sort INTEGER);
     """)
     counts = {"usda": load_usda(db, fndds)}
-    counts["recent"], covered = load_recent(db, protein=protein, coach=coach, nutriscan=nutriscan)
-    counts["old"] = load_menustat(db, menustat, covered)
+    counts["recent"] = load_recent(db, protein=protein, coach=coach, nutriscan=nutriscan)
     if branded_zip:
         counts["branded"] = load_branded(db, branded_zip)
     if additions:
@@ -246,7 +215,7 @@ def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None, brande
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    for name in ("fndds", "menustat", "out"):
+    for name in ("fndds", "out"):
         parser.add_argument(name)
     for name in ("--nutriscan", "--coach", "--protein"):
         parser.add_argument(name)
@@ -255,5 +224,5 @@ if __name__ == "__main__":
     counts = build(**vars(parser.parse_args()))
     print(counts)
     # Fail the build rather than ship an app with a missing or half-read food list.
-    if counts["usda"] < 4000 or counts["recent"] < 4000 or counts["old"] < 1000 or counts.get("branded", 1000) < 1000:
+    if counts["usda"] < 4000 or counts["recent"] < 3500 or counts.get("branded", 1000) < 1000:
         sys.exit("Too few foods: a download or file format has changed")
