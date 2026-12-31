@@ -63,7 +63,9 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
 
 - 2026-12-31: build 6 stopped on the restaurant count check (2,837 items, expected over 4,000; USDA
   and Branded were fine). Cause unknown; the converter now keeps same-named sizes, reads one record
-  per line, logs counts per source, and requires 2,500. Read those log lines after build 7.
+  per line and logs counts per source.
+- Found with that log: the NutriScan file has a line above its column names, so it had added nothing.
+  Build 7 is missing most chains. Fixed by searching for the header line; minimum is now 4,000.
 
 ## Reasonable next steps
 1. Check the Actions log counts for the new data, and that upgrading on the phone keeps the log.

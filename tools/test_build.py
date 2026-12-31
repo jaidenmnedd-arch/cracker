@@ -17,7 +17,8 @@ PROTEIN = ("chain,item,meal,calories,protein_g,protein_g_per_100_kcal,carbs_g,fa
 COACH = ("chain,item,calories,protein_g,carbs_g,fat_g,fiber_g,sodium_mg,coach_score,tags,source,verified\n"
          "Chipotle Mexican Grill,Chicken,180,32,0,7,0,310,87,x,official,yes\n"
          "Chipotle Mexican Grill,Guess,100,1,1,1,1,1,1,x,estimate,no\n")
-NUTRISCAN = ("chain,country,category,item,kcal,grams,source,retrieved\n"
+NUTRISCAN = ("# A title line above the columns, CC BY 4.0\n"
+             "chain,country,category,item,kcal,grams,source,retrieved\n"
              "mcdonalds,US,Burgers,Big Mac,999,,mcdonalds.com,2026-10-21\n"
              "applebees,US,Appetizers,Mozzarella Sticks,860,,applebees.com,2026-10-21\n"
              'applebees,US,Kids,"Unclosed quote,300,,applebees.com,2026-10-21\n'

@@ -133,10 +133,14 @@ def lines(path):
     """Like rows(), but one line is one record, so a stray quote cannot swallow the lines after it."""
     with open(path, encoding="utf-8-sig", errors="replace") as f:
         text = f.read().splitlines()
-    if not text:
-        return
-    names = [re.sub(r"[^a-z0-9]", "", k.lower()) for k in next(csv.reader(text[:1]))]
-    for line in text[1:]:
+    # Some files put a licence or title line above the column names.
+    for start, line in enumerate(text[:20]):
+        names = [re.sub(r"[^a-z0-9]", "", k.lower()) for k in next(csv.reader([line]), [])]
+        if "chain" in names and "item" in names:
+            break
+    else:
+        sys.exit(f"No column names found in {path}: {text[:3]}")
+    for line in text[start + 1:]:
         if line.strip():
             yield {k: v.strip() for k, v in zip(names, next(csv.reader([line])))}
 
@@ -260,5 +264,5 @@ if __name__ == "__main__":
     counts = build(**vars(parser.parse_args()))
     print(counts)
     # Fail the build rather than ship an app with a missing or half-read food list.
-    if counts["usda"] < 4000 or counts["recent"] < 2500 or counts.get("branded", 1000) < 1000:
+    if counts["usda"] < 4000 or counts["recent"] < 4000 or counts.get("branded", 1000) < 1000:
         sys.exit("Too few foods: a download or file format has changed")
