@@ -18,6 +18,8 @@ If the build shows a red X, copy the error text from the failed step and send it
 - **Scan barcode**: looks the product up in Open Food Facts (needs internet the first time). If it
   is missing, type in the label once and the app remembers that barcode.
 - Foods you have picked before appear at the top of search.
+- **Calorie goal calculator**: enter age, height, weight, sex and activity to set a daily goal.
+  It is an estimate for adults, and real needs vary.
 - **Build a meal**: name it, add ingredients, save. Later just enter how many of that meal you had.
 - **Create my own food**: copy the numbers from a package label.
 - Long-press one of your saved foods or meals to delete it. Tap a logged item to remove it.

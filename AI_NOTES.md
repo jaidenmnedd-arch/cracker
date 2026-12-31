@@ -13,6 +13,8 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
   LogDb (user data, schema version 2), Notifier and AlarmReceiver (notifications), Text (parsing, search normalising).
 - `OpenFoodFacts.java`: barcode lookup. Scanning uses Google Play services code scanner.
 - Search order: recently picked (`recent` table, keyed by name+brand), own foods, USDA, restaurants.
+- `Body.java`: goal calculator (Mifflin-St Jeor). Keep its safety limits: adults only, at most about
+  1 lb a week, floors of 1200/1500 calories, no deficit when underweight.
 - `tools/build_food_db.py`: FNDDS JSON + MenuStat CSV to `assets/foods.db` (generated, not committed).
   `tools/test_build.py` tests it. `norm()` there must match `Text.norm()`.
 - `.github/workflows/build.yml`: downloads data, builds, publishes the APK as a Release.
@@ -34,6 +36,7 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
 - 2026-12-30: build 2 succeeded and published calories.apk as a Release. Still not tested on a phone.
 - 2026-12-30: at the owner's request, plain foods now rank above restaurant items, picked foods
   show first, and barcode scanning was added. Not yet tested on a phone.
+- 2026-12-30: added the calorie goal calculator at the owner's request.
 
 ## Reasonable next steps
 1. Fix whatever the phone test turns up (scanner, upgrade from version 1.0).

@@ -146,6 +146,7 @@ public class MainActivity extends Activity {
         button(root, "Build a meal", v -> newMeal());
         button(root, "Create my own food", v -> customFood(null));
         button(root, "History", v -> history());
+        button(root, "Calorie goal calculator", v -> calculator());
         button(root, "Settings", v -> settings());
         list(root, rows).setOnItemClickListener((parent, view, pos, id) ->
                 new AlertDialog.Builder(this).setMessage("Remove \"" + entries.get(pos).text + "\"?")
@@ -367,6 +368,74 @@ public class MainActivity extends Activity {
 
     private double optional(EditText e) {
         return Math.max(0, Text.amount(e.getText().toString()));
+    }
+
+    private void calculator() {
+        LinearLayout form = page("calculator", "Calorie goal calculator");
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(root);
+        form.addView(scroll);
+
+        android.content.SharedPreferences saved = Notifier.prefs(this);
+        text(root, "An estimate for adults, not medical advice. Your details stay on this phone.", 15);
+        EditText age = input(root, "Age (years)", true);
+        EditText feet = input(root, "Height: feet", true);
+        EditText inches = input(root, "Height: inches", true);
+        EditText pounds = input(root, "Weight (pounds)", true);
+        age.setText(saved.getString("age", ""));
+        feet.setText(saved.getString("feet", ""));
+        inches.setText(saved.getString("inches", ""));
+        pounds.setText(saved.getString("pounds", ""));
+        text(root, "Sex (the formula differs)", 15);
+        Spinner sex = spinner(root, new String[]{"Female", "Male"}, saved.getInt("sex", 0));
+        text(root, "How active are you?", 15);
+        Spinner activity = spinner(root, Body.ACTIVITY, saved.getInt("activity", 0));
+        text(root, "What do you want to do?", 15);
+        Spinner plan = spinner(root, Body.PLAN, saved.getInt("plan", 0));
+        TextView result = new TextView(this);
+
+        button(root, "Calculate and set as my goal", v -> {
+            int years = (int) Text.amount(age.getText().toString());
+            double height = 12 * optional(feet) + optional(inches);
+            double weight = Text.amount(pounds.getText().toString());
+            if (years > 0 && years < 18) {
+                result.setText("This calculator is for adults. Ask a doctor about a goal that fits you.");
+                return;
+            }
+            if (years < 18 || years > 100 || height < 48 || height > 90 || weight < 60 || weight > 700) {
+                result.setText("Check your age, height and weight.");
+                return;
+            }
+            boolean male = sex.getSelectedItemPosition() == 1;
+            int level = activity.getSelectedItemPosition(), choice = plan.getSelectedItemPosition();
+            int keep = Body.maintenance(male, years, weight, height, level);
+            int goal = Body.goal(male, years, weight, height, level, choice);
+            String note = "";
+            if (choice > 0 && Body.bmi(weight, height) < 18.5) {
+                note = "\n\nYour weight is in the underweight range, so no deficit was set. Please talk to a doctor.";
+            } else if (choice > 0 && keep - goal < 250 * choice) {
+                note = "\n\nThe cut was made smaller so your goal does not go too low.";
+            }
+            result.setText("You burn about " + keep + " calories a day.\nYour goal: " + goal
+                    + "\nDeficit: " + (keep - goal) + " a day" + note);
+            saved.edit().putString("age", age.getText().toString()).putString("feet", feet.getText().toString())
+                    .putString("inches", inches.getText().toString()).putString("pounds", pounds.getText().toString())
+                    .putInt("sex", male ? 1 : 0).putInt("activity", level).putInt("plan", choice)
+                    .putInt("goal", goal).apply();
+            Notifier.update(this);
+        });
+        result.setTextSize(18);
+        root.addView(result);
+    }
+
+    private Spinner spinner(LinearLayout parent, String[] choices, int selected) {
+        Spinner s = new Spinner(this);
+        s.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, choices));
+        s.setSelection(selected);
+        parent.addView(s);
+        return s;
     }
 
     private void history() {
