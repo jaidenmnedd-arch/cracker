@@ -1,0 +1,35 @@
+name: Build app
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Test the data converter
+        run: python3 tools/test_build.py
+      - name: Download food data
+        run: |
+          mkdir -p data
+          curl -fL --retry 3 -o data/fndds.zip https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_json_2024-10-31.zip
+          curl -fL --retry 3 -o data/menustat.csv "https://data.cityofnewyork.us/api/v3/views/qgc5-ecnb/export.csv?accessType=DOWNLOAD" \
+            || curl -fL --retry 3 -o data/menustat.csv "https://data.cityofnewyork.us/api/views/qgc5-ecnb/rows.csv?accessType=DOWNLOAD"
+          unzip -o data/fndds.zip -d data/fndds
+      - name: Build food database
+        run: python3 tools/build_food_db.py data/fndds/*.json data/menustat.csv app/src/main/assets/foods.db
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk calories.apk
+          gh release create "build-$GITHUB_RUN_NUMBER" calories.apk --title "Calories build $GITHUB_RUN_NUMBER" --notes "Download calories.apk on your phone and open it."

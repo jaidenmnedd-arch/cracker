@@ -1,0 +1,28 @@
+# Free Calorie Tracker (Android, no ads, no subscription)
+
+## Get it on your phone
+1. Make a free account at github.com, then create a new **private** repository.
+2. Unzip this project on a computer and upload everything inside the folder to the repository
+   (GitHub Desktop is the easiest way, because it keeps the hidden `.github` folder).
+3. Open the **Actions** tab and wait for "Build app" to show a green check.
+   If it did not start, choose "Build app" then "Run workflow".
+4. On your phone, sign in to GitHub in the browser, open the repository's **Releases**,
+   and download `calories.apk`.
+5. Open the file. Android will ask you to allow installs from your browser. Allow it, then install.
+6. Open the app and allow notifications.
+
+If the build shows a red X, copy the error text from the failed step and send it to your AI helper.
+
+## Using it
+- **Add food**: search, pick the food, type how many, pick the measurement.
+- **Build a meal**: name it, add ingredients, save. Later just enter how many of that meal you had.
+- **Create my own food**: copy the numbers from a package label.
+- Long-press one of your saved foods or meals to delete it. Tap a logged item to remove it.
+
+## Good to know
+- Restaurant numbers come from a historical dataset, so newer menu items are missing and some
+  recipes have changed. Use the restaurant's own nutrition page and "Create my own food" for those.
+- There is no barcode scanner.
+- Reminders can arrive a few minutes late. If they stop, set the app's battery use to Unrestricted.
+- Your log stays on the phone. Uninstalling the app deletes it.
+- `personal.keystore` signs the app so updates install over the old one. Keep the repository private.

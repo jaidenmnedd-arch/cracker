@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.fuel.tracker'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.fuel.tracker'
+        minSdk 26
+        targetSdk 34
+        versionCode((System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int)
+        versionName "1.0"
+    }
+    // Fixed key so a new build installs over the old one and keeps your food log.
+    signingConfigs {
+        debug {
+            storeFile rootProject.file('personal.keystore')
+            storePassword 'android'
+            keyAlias 'personal'
+            keyPassword 'android'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

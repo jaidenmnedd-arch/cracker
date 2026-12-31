@@ -1,0 +1,332 @@
+package com.fuel.tracker;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.View;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private FoodDb foods;
+    private LogDb log;
+    private String screen = "home";
+
+    // The meal being built; mealName is null when not building one.
+    private String mealName;
+    private final List<String> mealLines = new ArrayList<>();
+    private double mealKcal, mealProtein, mealCarbs, mealFat;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        log = new LogDb(this);
+        try {
+            foods = new FoodDb(this);
+        } catch (IOException e) {
+            toast("Could not load the food list: " + e.getMessage());
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+        Notifier.schedule(this);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        Notifier.update(this);
+        if (screen.equals("home")) home();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        Notifier.update(this);
+    }
+
+    @Override public void onBackPressed() {
+        if (screen.equals("search") && mealName != null) meal();
+        else if (!screen.equals("home")) {
+            mealName = null;
+            home();
+        } else super.onBackPressed();
+    }
+
+    // ---------- small view helpers ----------
+
+    private LinearLayout page(String id, String title) {
+        screen = id;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * getResources().getDisplayMetrics().density);
+        root.setPadding(pad, pad, pad, pad);
+        text(root, title, 24);
+        setContentView(root);
+        return root;
+    }
+
+    private TextView text(LinearLayout parent, String s, int size) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setPadding(0, 8, 0, 8);
+        parent.addView(t);
+        return t;
+    }
+
+    private Button button(LinearLayout parent, String label, View.OnClickListener action) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setOnClickListener(action);
+        parent.addView(b);
+        return b;
+    }
+
+    private EditText input(LinearLayout parent, String hint, boolean number) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setInputType(number ? InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL
+                : InputType.TYPE_CLASS_TEXT);
+        parent.addView(e);
+        return e;
+    }
+
+    private <T> ListView list(LinearLayout parent, List<T> items) {
+        ListView v = new ListView(this);
+        v.setAdapter(new ArrayAdapter<T>(this, android.R.layout.simple_list_item_1, items));
+        parent.addView(v, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return v;
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    // ---------- screens ----------
+
+    private void home() {
+        final List<LogDb.Entry> entries = log.entries(LogDb.today());
+        double kcal = 0, protein = 0, carbs = 0, fat = 0;
+        List<String> rows = new ArrayList<>();
+        for (LogDb.Entry e : entries) {
+            kcal += e.kcal;
+            protein += e.protein;
+            carbs += e.carbs;
+            fat += e.fat;
+            rows.add(e.text + "\n" + Math.round(e.kcal) + " cal");
+        }
+        LinearLayout root = page("home", Notifier.summary(this, kcal));
+        text(root, String.format(Locale.US, "Protein %.0f g   Carbs %.0f g   Fat %.0f g", protein, carbs, fat), 15);
+        button(root, "Add food", v -> search());
+        button(root, "Build a meal", v -> newMeal());
+        button(root, "Create my own food", v -> customFood());
+        button(root, "History", v -> history());
+        button(root, "Settings", v -> settings());
+        list(root, rows).setOnItemClickListener((parent, view, pos, id) ->
+                new AlertDialog.Builder(this).setMessage("Remove \"" + entries.get(pos).text + "\"?")
+                        .setPositiveButton("Remove", (d, w) -> {
+                            log.delete(entries.get(pos).id);
+                            Notifier.update(this);
+                            home();
+                        })
+                        .setNegativeButton("Keep", null).show());
+    }
+
+    private void search() {
+        LinearLayout root = page("search", mealName == null ? "Add food" : "Add to " + mealName);
+        EditText box = input(root, "Search, e.g. rice cooked, or mcdonalds fries", false);
+        final List<Food> results = new ArrayList<>();
+        final ListView view = list(root, results);
+        final ArrayAdapter<?> adapter = (ArrayAdapter<?>) view.getAdapter();
+        final Runnable refresh = () -> {
+            String q = box.getText().toString();
+            results.clear();
+            results.addAll(log.searchCustom(q));
+            if (foods != null && q.trim().length() >= 2) results.addAll(foods.search(q, 100));
+            adapter.notifyDataSetChanged();
+        };
+        box.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { refresh.run(); }
+        });
+        view.setOnItemClickListener((parent, v, pos, id) -> amount(results.get(pos)));
+        view.setOnItemLongClickListener((parent, v, pos, id) -> {
+            Food f = results.get(pos);
+            if (!f.custom) return false;
+            new AlertDialog.Builder(this).setMessage("Delete saved item \"" + f.name + "\"?")
+                    .setPositiveButton("Delete", (d, w) -> {
+                        log.deleteCustom(f.id);
+                        refresh.run();
+                    })
+                    .setNegativeButton("Keep", null).show();
+            return true;
+        });
+        refresh.run();
+    }
+
+    private void amount(Food food) {
+        List<Portion> portions = new ArrayList<>();
+        if (food.custom) portions.add(new Portion("serving / meal", 1));
+        else portions.addAll(foods.portions(food.id));
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40, 20, 40, 0);
+        EditText qty = input(box, "How many? (2, 1.5, 1/2)", false);
+        qty.setText("1");
+        qty.setSelectAllOnFocus(true);
+        Spinner unit = new Spinner(this);
+        unit.setAdapter(new ArrayAdapter<Portion>(this, android.R.layout.simple_spinner_dropdown_item, portions));
+        box.addView(unit);
+        TextView preview = text(box, "", 18);
+        final Runnable show = () -> {
+            double n = Text.amount(qty.getText().toString());
+            Portion p = (Portion) unit.getSelectedItem();
+            preview.setText(n < 0 || p == null ? "Enter an amount" : Math.round(food.kcal * p.factor * n) + " cal");
+        };
+        qty.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(Editable s) { show.run(); }
+        });
+        unit.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> a, View v, int pos, long id) { show.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> a) { }
+        });
+
+        new AlertDialog.Builder(this).setTitle(food.name).setView(box)
+                .setPositiveButton("Add", (d, w) -> {
+                    double n = Text.amount(qty.getText().toString());
+                    Portion p = (Portion) unit.getSelectedItem();
+                    if (n < 0 || p == null) {
+                        toast("Nothing added: that amount wasn't a number");
+                        return;
+                    }
+                    double m = p.factor * n;
+                    String line = food.name + " (" + qty.getText().toString().trim() + " x " + p.label + ")";
+                    if (mealName == null) {
+                        log.add(line, food.kcal * m, food.protein * m, food.carbs * m, food.fat * m);
+                        Notifier.update(this);
+                        home();
+                    } else {
+                        mealLines.add(line);
+                        mealKcal += food.kcal * m;
+                        mealProtein += food.protein * m;
+                        mealCarbs += food.carbs * m;
+                        mealFat += food.fat * m;
+                        meal();
+                    }
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void newMeal() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        EditText name = input(box, "Meal name, e.g. my breakfast", false);
+        new AlertDialog.Builder(this).setTitle("Build a meal").setView(box)
+                .setPositiveButton("Next", (d, w) -> {
+                    String n = name.getText().toString().trim();
+                    if (n.isEmpty()) return;
+                    mealName = n;
+                    mealLines.clear();
+                    mealKcal = mealProtein = mealCarbs = mealFat = 0;
+                    meal();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void meal() {
+        LinearLayout root = page("meal", mealName);
+        text(root, Math.round(mealKcal) + " cal in one meal", 18);
+        button(root, "Add ingredient", v -> search());
+        button(root, "Save meal", v -> {
+            if (mealLines.isEmpty()) {
+                toast("Add at least one ingredient first");
+                return;
+            }
+            log.addCustom(mealName, mealKcal, mealProtein, mealCarbs, mealFat);
+            toast("Saved. Find it under Add food, then enter how many you ate.");
+            mealName = null;
+            home();
+        });
+        list(root, new ArrayList<>(mealLines));
+    }
+
+    private void customFood() {
+        LinearLayout root = page("custom", "Create my own food");
+        text(root, "Enter the values for one serving, as printed on the label.", 15);
+        EditText name = input(root, "Name", false);
+        EditText kcal = input(root, "Calories", true);
+        EditText protein = input(root, "Protein g (optional)", true);
+        EditText carbs = input(root, "Carbs g (optional)", true);
+        EditText fat = input(root, "Fat g (optional)", true);
+        button(root, "Save", v -> {
+            String n = name.getText().toString().trim();
+            double k = Text.amount(kcal.getText().toString());
+            if (n.isEmpty() || k < 0) {
+                toast("A name and calories are needed");
+                return;
+            }
+            log.addCustom(n, k, optional(protein), optional(carbs), optional(fat));
+            home();
+        });
+    }
+
+    private double optional(EditText e) {
+        return Math.max(0, Text.amount(e.getText().toString()));
+    }
+
+    private void history() {
+        LinearLayout root = page("history", "History");
+        list(root, log.history());
+    }
+
+    private void settings() {
+        LinearLayout root = page("settings", "Settings");
+        EditText goal = input(root, "Daily calorie goal (leave empty for none)", true);
+        int current = Notifier.prefs(this).getInt("goal", 0);
+        if (current > 0) goal.setText(String.valueOf(current));
+        CheckBox persistent = new CheckBox(this);
+        persistent.setText("Always show today's calories in notifications");
+        persistent.setChecked(Notifier.prefs(this).getBoolean("persistent", true));
+        root.addView(persistent);
+        CheckBox reminder = new CheckBox(this);
+        reminder.setText("Daily reminder");
+        reminder.setChecked(Notifier.prefs(this).getBoolean("reminder", true));
+        root.addView(reminder);
+        button(root, "Choose reminder time", v -> new TimePickerDialog(this, (picker, hour, minute) -> {
+            Notifier.prefs(this).edit().putInt("hour", hour).putInt("minute", minute).apply();
+            Notifier.schedule(this);
+            toast(String.format(Locale.US, "Reminder set for %02d:%02d", hour, minute));
+        }, Notifier.prefs(this).getInt("hour", 19), Notifier.prefs(this).getInt("minute", 0), false).show());
+        button(root, "Save", v -> {
+            double g = Text.amount(goal.getText().toString());
+            Notifier.prefs(this).edit().putInt("goal", g < 0 ? 0 : (int) g)
+                    .putBoolean("persistent", persistent.isChecked())
+                    .putBoolean("reminder", reminder.isChecked()).apply();
+            Notifier.schedule(this);
+            Notifier.update(this);
+            home();
+        });
+        text(root, "Food data: USDA FoodData Central (FNDDS, public domain) and NYC Health Department MenuStat "
+                + "(restaurant items, historical menus).", 13);
+    }
+}
