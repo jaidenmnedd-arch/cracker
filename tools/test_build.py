@@ -102,7 +102,8 @@ class BuildTest(unittest.TestCase):
     def test_chain_names(self):
         for raw, want in (("applebees", "Applebee's"), ("Dunkin' Donuts", "Dunkin'"), ("dunkin", "Dunkin'"),
                           ("the-cheesecake-factory", "The Cheesecake Factory"),
-                          ("Popeyes Louisiana Kitchen", "Popeyes"), ("Waba Grill", "Waba Grill")):
+                          ("Popeyes Louisiana Kitchen", "Popeyes"), ("Waba Grill", "Waba Grill"), ("Panera", "Panera Bread"),
+                          ("tropicalsmoothie", "Tropical Smoothie Cafe")):
             self.assertEqual(chain_name(raw), want)
 
 

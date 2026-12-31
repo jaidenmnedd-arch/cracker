@@ -118,7 +118,9 @@ def chain_name(raw):
     key = chain_key(raw)
     for name in CHAINS:
         known = chain_key(name)
-        if key == known or (len(known) >= 4 and key.startswith(known)):
+        # Also the short forms, such as "Panera" for "Panera Bread".
+        if (key == known or (len(known) >= 4 and key.startswith(known))
+                or (len(key) >= 6 and known.startswith(key))):
             return name
     # Unknown slug such as "waba-grill": make it readable.
     return raw if raw != raw.lower() else raw.replace("-", " ").replace("_", " ").title()
