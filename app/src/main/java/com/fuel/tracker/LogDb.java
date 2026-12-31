@@ -16,14 +16,16 @@ final class LogDb extends SQLiteOpenHelper {
         long id;
         String text;
         double kcal, protein, carbs, fat;
+        boolean hasMacros;
+        double[] nutrients;
     }
 
-    LogDb(Context c) { super(c, "log.db", null, 2); }
+    LogDb(Context c) { super(c, "log.db", null, 3); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE entry(id INTEGER PRIMARY KEY, day TEXT, text TEXT, kcal REAL, protein REAL, carbs REAL, fat REAL)");
         db.execSQL("CREATE TABLE custom(id INTEGER PRIMARY KEY, name TEXT, search TEXT, kcal REAL, protein REAL, carbs REAL, fat REAL)");
-        onUpgrade(db, 1, 2);
+        onUpgrade(db, 1, 3);
     }
 
     /** Only ever add to the tables here, so nobody's saved data is lost. */
@@ -34,6 +36,10 @@ final class LogDb extends SQLiteOpenHelper {
             db.execSQL("ALTER TABLE custom ADD COLUMN unit TEXT DEFAULT ''");
             db.execSQL("ALTER TABLE custom ADD COLUMN serving TEXT DEFAULT ''");
             db.execSQL("CREATE TABLE recent(name TEXT, brand TEXT, search TEXT, used INTEGER, PRIMARY KEY(name, brand))");
+        }
+        if (from < 3) {
+            db.execSQL("ALTER TABLE entry ADD COLUMN nutrients TEXT");
+            db.execSQL("ALTER TABLE custom ADD COLUMN nutrients TEXT");
         }
     }
 
@@ -67,17 +73,20 @@ final class LogDb extends SQLiteOpenHelper {
 
     static String today() { return LocalDate.now().toString(); }
 
-    private static ContentValues values(double kcal, double protein, double carbs, double fat) {
+    /** Unknown macros are stored as NULL. */
+    private static ContentValues values(Food f) {
         ContentValues v = new ContentValues();
-        v.put("kcal", kcal);
-        v.put("protein", protein);
-        v.put("carbs", carbs);
-        v.put("fat", fat);
+        v.put("kcal", f.kcal);
+        v.put("protein", f.hasMacros ? (Double) f.protein : null);
+        v.put("carbs", f.hasMacros ? (Double) f.carbs : null);
+        v.put("fat", f.hasMacros ? (Double) f.fat : null);
+        v.put("nutrients", Nutrients.encode(f.nutrients));
         return v;
     }
 
-    void add(String text, double kcal, double protein, double carbs, double fat) {
-        ContentValues v = values(kcal, protein, carbs, fat);
+    /** amount holds the totals for what was eaten. */
+    void add(String text, Food amount) {
+        ContentValues v = values(amount);
         v.put("day", today());
         v.put("text", text);
         getWritableDatabase().insertOrThrow("entry", null, v);
@@ -90,7 +99,7 @@ final class LogDb extends SQLiteOpenHelper {
     List<Entry> entries(String day) {
         List<Entry> list = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,text,kcal,protein,carbs,fat FROM entry WHERE day=? ORDER BY id", new String[]{day})) {
+                "SELECT id,text,kcal,protein,carbs,fat,nutrients FROM entry WHERE day=? ORDER BY id", new String[]{day})) {
             while (c.moveToNext()) {
                 Entry e = new Entry();
                 e.id = c.getLong(0);
@@ -99,6 +108,8 @@ final class LogDb extends SQLiteOpenHelper {
                 e.protein = c.getDouble(3);
                 e.carbs = c.getDouble(4);
                 e.fat = c.getDouble(5);
+                e.hasMacros = !c.isNull(3);
+                e.nutrients = Nutrients.decode(c.getString(6));
                 list.add(e);
             }
         }
@@ -120,19 +131,9 @@ final class LogDb extends SQLiteOpenHelper {
         return list;
     }
 
-    void addCustom(String name, double kcal, double protein, double carbs, double fat) {
-        Food f = new Food();
-        f.name = name;
-        f.kcal = kcal;
-        f.protein = protein;
-        f.carbs = carbs;
-        f.fat = fat;
-        addCustom(f, null);
-    }
-
     /** Saves the food and returns it ready to be logged. */
     Food addCustom(Food f, String barcode) {
-        ContentValues v = values(f.kcal, f.protein, f.carbs, f.fat);
+        ContentValues v = values(f);
         v.put("name", f.name);
         v.put("search", Text.norm(f.name));
         v.put("barcode", barcode);
@@ -173,7 +174,7 @@ final class LogDb extends SQLiteOpenHelper {
     private List<Food> readCustom(String where, String[] args) {
         List<Food> list = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT id,name,kcal,protein,carbs,fat,size,unit,serving FROM custom WHERE " + where, args)) {
+                "SELECT id,name,kcal,protein,carbs,fat,size,unit,serving,nutrients FROM custom WHERE " + where, args)) {
             while (c.moveToNext()) {
                 Food f = new Food();
                 f.custom = true;
@@ -187,6 +188,8 @@ final class LogDb extends SQLiteOpenHelper {
                 f.size = c.getDouble(6);
                 f.unit = c.getString(7);
                 f.serving = c.getString(8);
+                f.hasMacros = !c.isNull(3);
+                f.nutrients = Nutrients.decode(c.getString(9));
                 list.add(f);
             }
         }

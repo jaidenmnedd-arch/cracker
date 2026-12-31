@@ -12,6 +12,11 @@ import java.net.URL;
 
 /** Looks up a packaged product by barcode at openfoodfacts.org (ODbL data). */
 final class OpenFoodFacts {
+    /** Open Food Facts names, in the order of Nutrients.NAME. */
+    private static final String[] KEYS = {"fiber", "sugars", "saturated-fat", "cholesterol", "sodium",
+            "potassium", "calcium", "iron", "magnesium", "zinc", "vitamin-a", "vitamin-c", "vitamin-d",
+            "vitamin-e", "vitamin-k", "vitamin-b6", "vitamin-b12", "vitamin-b9"};
+
     /** Returns null if the product is unknown or has no calorie value. Call off the main thread. */
     static Food lookup(String barcode) throws IOException, JSONException {
         HttpURLConnection http = (HttpURLConnection) new URL("https://world.openfoodfacts.org/api/v2/product/"
@@ -49,9 +54,17 @@ final class OpenFoodFacts {
         f.kcal = kcal * scale;
         if (hasServing && !Double.isNaN(n.optDouble("energy-kcal_serving"))) f.kcal = n.optDouble("energy-kcal_serving");
         if (Double.isNaN(f.kcal) || f.kcal < 0) return null;
-        f.protein = orZero(per100(n, "proteins") * scale);
-        f.carbs = orZero(per100(n, "carbohydrates") * scale);
-        f.fat = orZero(per100(n, "fat") * scale);
+        f.hasMacros = !Double.isNaN(per100(n, "proteins") + per100(n, "carbohydrates") + per100(n, "fat"));
+        if (f.hasMacros) {
+            f.protein = per100(n, "proteins") * scale;
+            f.carbs = per100(n, "carbohydrates") * scale;
+            f.fat = per100(n, "fat") * scale;
+        }
+        for (int i = 0; i < Nutrients.COUNT; i++) {
+            // Open Food Facts gives every "_100g" value in grams, including vitamins and minerals.
+            double toUnit = Nutrients.UNIT[i].equals("g") ? 1 : Nutrients.UNIT[i].equals("mg") ? 1e3 : 1e6;
+            f.nutrients[i] = per100(n, KEYS[i]) * scale * toUnit;
+        }
 
         String name = product.optString("product_name").trim();
         String brand = product.optString("brands").split(",")[0].trim();
@@ -62,5 +75,4 @@ final class OpenFoodFacts {
 
     private static double per100(JSONObject n, String key) { return n.optDouble(key + "_100g"); }
 
-    private static double orZero(double d) { return Double.isNaN(d) ? 0 : d; }
 }

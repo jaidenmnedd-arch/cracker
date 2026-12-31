@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Turns the public datasets into app/src/main/assets/foods.db.
 
-usage: build_food_db.py FNDDS.json MENUSTAT.csv OUT.db
+usage: build_food_db.py FNDDS.json MENUSTAT.csv OUT.db [--nutriscan CSV] [--coach CSV] [--protein CSV]
 """
+import argparse
 import csv
 import json
 import os
@@ -11,6 +12,12 @@ import sqlite3
 import sys
 
 FL_OZ_G = 29.5735  # millilitres in one US fluid ounce
+
+# Extra nutrients, stored as comma-separated text in this order. Must match Nutrients.java.
+NUTRIENTS = ["fiber", "sugar", "satfat", "cholesterol", "sodium", "potassium", "calcium", "iron",
+             "magnesium", "zinc", "vita", "vitc", "vitd", "vite", "vitk", "b6", "b12", "folate"]
+FNDDS_NUMBERS = dict(zip(NUTRIENTS, ["291", "269", "606", "601", "307", "306", "301", "303",
+                                     "304", "309", "320", "401", "328", "323", "430", "415", "418", "417"]))
 
 
 def norm(s):
@@ -27,10 +34,16 @@ def number(s):
     return v if 0 <= v < 1e6 else None
 
 
-def add(db, name, brand, kcal, protein, carbs, fat, portions):
+def encode(values):
+    """A blank means "not known", which the app must never treat as zero."""
+    parts = ["" if values.get(k) is None else f"{round(values[k], 3):g}" for k in NUTRIENTS]
+    return ",".join(parts) if any(parts) else None
+
+
+def add(db, name, brand, kcal, protein, carbs, fat, portions, nutrients=None):
     cur = db.execute(
-        "INSERT INTO food(name,brand,search,kcal,protein,carbs,fat) VALUES(?,?,?,?,?,?,?)",
-        (name, brand, norm(name + " " + brand), kcal, protein or 0, carbs or 0, fat or 0))
+        "INSERT INTO food(name,brand,search,kcal,protein,carbs,fat,nutrients) VALUES(?,?,?,?,?,?,?,?)",
+        (name, brand, norm(name + " " + brand), kcal, protein, carbs, fat, encode(nutrients or {})))
     db.executemany("INSERT INTO portion VALUES(?,?,?,?)",
                    [(cur.lastrowid, label, factor, i) for i, (label, factor) in enumerate(portions)])
 
@@ -68,23 +81,106 @@ def load_usda(db, path):
         if values.get("208") is None:  # 208 = energy in kcal
             continue
         add(db, food["description"], "", values["208"], values.get("203"), values.get("205"),
-            values.get("204"), usda_portions(food))
+            values.get("204"), usda_portions(food),
+            {k: values.get(n) for k, n in FNDDS_NUMBERS.items()})
         count += 1
     return count
 
 
-def load_menustat(db, path):
-    latest = {}
+def rows(path):
+    """CSV rows with header names reduced to lowercase letters and digits."""
     with open(path, encoding="utf-8-sig", newline="", errors="replace") as f:
         for raw in csv.DictReader(f):
-            row = {re.sub(r"[^a-z0-9]", "", k.lower()): (v or "").strip() for k, v in raw.items() if k}
-            name, chain = row.get("itemname", ""), row.get("restaurant", "")
-            if not name or not chain or number(row.get("calories", "")) is None:
+            yield {re.sub(r"[^a-z0-9]", "", k.lower()): (v or "").strip() for k, v in raw.items() if k}
+
+
+def chain_key(name):
+    key = norm(name).replace(" ", "")
+    return key[3:] if key.startswith("the") else key
+
+
+# Names as the chains write them. The datasets spell them in different ways.
+CHAINS = ["Applebee's", "Arby's", "Baskin-Robbins", "Bojangles", "Buffalo Wild Wings", "Burger King",
+          "Carl's Jr.", "CAVA", "The Cheesecake Factory", "Chick-fil-A", "Chili's", "Chipotle", "Cinnabon",
+          "Culver's", "Dairy Queen", "Del Taco", "Denny's", "Domino's", "Dunkin'", "Dutch Bros",
+          "El Pollo Loco", "Firehouse Subs", "Five Guys", "Hardee's", "IHOP", "In-N-Out", "Jack in the Box",
+          "Jersey Mike's", "Jimmy John's", "Jollibee", "KFC", "Krispy Kreme", "Little Caesars", "McDonald's",
+          "Olive Garden", "Panda Express", "Panera Bread", "Papa John's", "Pizza Hut", "Popeyes", "Qdoba",
+          "Raising Cane's", "Shake Shack", "Smoothie King", "Sonic", "Starbucks", "Subway", "Sweetgreen",
+          "Taco Bell", "Texas Roadhouse", "Tropical Smoothie Cafe", "Wendy's", "Whataburger", "White Castle",
+          "Wingstop", "Zaxby's"]
+
+
+def chain_name(raw):
+    key = chain_key(raw)
+    for name in CHAINS:
+        known = chain_key(name)
+        if key == known or (len(known) >= 4 and key.startswith(known)):
+            return name
+    # Unknown slug such as "waba-grill": make it readable.
+    return raw if raw != raw.lower() else raw.replace("-", " ").replace("_", " ").title()
+
+
+def year_of(row):
+    m = re.match(r"(20\d\d)", row.get("dateread") or row.get("retrieved") or "")
+    return int(m.group(1)) if m else 2026
+
+
+def recent_items(protein=None, coach=None, nutriscan=None):
+    """Current-menu items, best source first: (chain, item, values)."""
+    if protein:  # read from the chains' own pages; macros and sodium
+        for r in rows(protein):
+            yield chain_name(r.get("chain", "")), r.get("item", ""), {
+                "kcal": number(r.get("calories", "")), "protein": number(r.get("proteing", "")),
+                "carbs": number(r.get("carbsg", "")), "fat": number(r.get("fatg", "")),
+                "sodium": number(r.get("sodiummg", "")), "sugar": number(r.get("sugarsg", "")),
+                "year": year_of(r)}
+    if coach:  # macros, fiber and sodium; only the rows marked as published by the chain
+        for r in rows(coach):
+            if r.get("source", "").lower() != "official":
                 continue
-            key = (norm(chain), norm(name), norm(row.get("servingsizetext", "")))
-            year = number(row.get("year", "")) or 0
-            if key not in latest or year > latest[key][0]:
-                latest[key] = (year, row)
+            yield chain_name(r.get("chain", "")), r.get("item", ""), {
+                "kcal": number(r.get("calories", "")), "protein": number(r.get("proteing", "")),
+                "carbs": number(r.get("carbsg", "")), "fat": number(r.get("fatg", "")),
+                "sodium": number(r.get("sodiummg", "")), "fiber": number(r.get("fiberg", "")),
+                "year": 2026}
+    if nutriscan:  # the widest menus, but calories only
+        for r in rows(nutriscan):
+            if r.get("country", "").upper() != "US":
+                continue
+            yield chain_name(r.get("chain", "")), r.get("item", ""), {
+                "kcal": number(r.get("kcal", "")), "grams": number(r.get("grams", "")), "year": year_of(r)}
+
+
+def load_recent(db, **paths):
+    seen, chains = set(), set()
+    for chain, item, v in recent_items(**paths):
+        key = (chain_key(chain), norm(item))
+        if not chain or not item or v["kcal"] is None or key in seen:
+            continue
+        seen.add(key)
+        chains.add(key[0])
+        portions = [("item / serving", 1.0)]
+        if v.get("grams"):
+            portions.append(("gram", 1 / v["grams"]))
+        add(db, item, f"{chain} ({v['year']} menu)", v["kcal"], v.get("protein"), v.get("carbs"),
+            v.get("fat"), portions, v)
+    return len(seen), chains
+
+
+def load_menustat(db, path, covered=frozenset()):
+    """Historical menus, used only for chains that have no current data at all."""
+    latest = {}
+    for row in rows(path):
+        name, chain = row.get("itemname", ""), row.get("restaurant", "")
+        if not name or not chain or number(row.get("calories", "")) is None:
+            continue
+        if chain_key(chain_name(chain)) in covered:
+            continue
+        key = (norm(chain), norm(name), norm(row.get("servingsizetext", "")))
+        year = number(row.get("year", "")) or 0
+        if key not in latest or year > latest[key][0]:
+            latest[key] = (year, row)
     for year, row in latest.values():
         hint = row.get("servingsizehousehold") or row.get("servingsizetext") or ""
         label = "item / serving" + (f" ({hint})" if hint and len(hint) < 40 else "")
@@ -92,31 +188,41 @@ def load_menustat(db, path):
         size = number(row.get("servingsize", ""))
         if size and row.get("servingsizeunit", "").lower() in ("g", "grams"):
             portions.append(("gram", 1 / size))
-        brand = row["restaurant"] + (f" ({int(year)} menu)" if year else "")
+        brand = row["restaurant"] + (f" (old {int(year)} numbers)" if year else " (old numbers)")
         add(db, row["itemname"], brand, number(row["calories"]), number(row.get("protein", "")),
-            number(row.get("carbohydrates", "")), number(row.get("totalfat", "")), portions)
+            number(row.get("carbohydrates", "")), number(row.get("totalfat", "")), portions,
+            {"satfat": number(row.get("saturatedfat", "")), "sodium": number(row.get("sodium", "")),
+             "cholesterol": number(row.get("cholesterol", "")),
+             "fiber": number(row.get("dietaryfiber", "")), "sugar": number(row.get("sugar", ""))})
     return len(latest)
 
 
-def build(fndds, menustat, out):
+def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None):
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)  # git does not keep empty folders
     db = sqlite3.connect(out)
     db.executescript("""
         DROP TABLE IF EXISTS food; DROP TABLE IF EXISTS portion;
         CREATE TABLE food(id INTEGER PRIMARY KEY, name TEXT, brand TEXT, search TEXT,
-                          kcal REAL, protein REAL, carbs REAL, fat REAL);
+                          kcal REAL, protein REAL, carbs REAL, fat REAL, nutrients TEXT);
         CREATE TABLE portion(food_id INTEGER, label TEXT, factor REAL, sort INTEGER);
     """)
-    usda, restaurant = load_usda(db, fndds), load_menustat(db, menustat)
+    counts = {"usda": load_usda(db, fndds)}
+    counts["recent"], covered = load_recent(db, protein=protein, coach=coach, nutriscan=nutriscan)
+    counts["old"] = load_menustat(db, menustat, covered)
     db.execute("CREATE INDEX portion_food ON portion(food_id)")
     db.commit()
     db.close()
-    return usda, restaurant
+    return counts
 
 
 if __name__ == "__main__":
-    usda, restaurant = build(*sys.argv[1:4])
-    print(f"{usda} USDA foods, {restaurant} restaurant items")
+    parser = argparse.ArgumentParser()
+    for name in ("fndds", "menustat", "out"):
+        parser.add_argument(name)
+    for name in ("--nutriscan", "--coach", "--protein"):
+        parser.add_argument(name)
+    counts = build(**vars(parser.parse_args()))
+    print(counts)
     # Fail the build rather than ship an app with a missing or half-read food list.
-    if usda < 4000 or restaurant < 5000:
+    if counts["usda"] < 4000 or counts["recent"] < 4000 or counts["old"] < 1000:
         sys.exit("Too few foods: a download or file format has changed")

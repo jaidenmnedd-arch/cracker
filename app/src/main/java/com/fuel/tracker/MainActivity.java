@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     // The meal being built; mealName is null when not building one.
     private String mealName;
     private final List<String> mealLines = new ArrayList<>();
-    private double mealKcal, mealProtein, mealCarbs, mealFat;
+    private Food mealTotal;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -133,16 +133,33 @@ public class MainActivity extends Activity {
     private void home() {
         final List<LogDb.Entry> entries = log.entries(LogDb.today());
         double kcal = 0, protein = 0, carbs = 0, fat = 0;
+        int noMacros = 0;
         List<String> rows = new ArrayList<>();
         for (LogDb.Entry e : entries) {
             kcal += e.kcal;
             protein += e.protein;
             carbs += e.carbs;
             fat += e.fat;
+            if (!e.hasMacros) noMacros++;
             rows.add(e.text + "\n" + Math.round(e.kcal) + " cal");
         }
         LinearLayout root = page("home", Notifier.summary(this, kcal));
-        text(root, String.format(Locale.US, "Protein %.0f g   Carbs %.0f g   Fat %.0f g", protein, carbs, fat), 15);
+        android.content.SharedPreferences saved = Notifier.prefs(this);
+        int goal = saved.getInt("goal", 0);
+        if (goal > 0) {
+            double pounds = Text.amount(saved.getString("pounds", ""));
+            int[] aim = Body.macros(goal, Math.max(0, pounds), saved.getInt("plan", 0));
+            text(root, String.format(Locale.US, "Protein %.0f of %d g\nCarbs %.0f of %d g\nFat %.0f of %d g",
+                    protein, aim[0], carbs, aim[1], fat, aim[2]), 16);
+        } else {
+            text(root, String.format(Locale.US, "Protein %.0f g   Carbs %.0f g   Fat %.0f g", protein, carbs, fat), 15);
+            text(root, "Set a goal with the calculator to see how much of each to aim for.", 13);
+        }
+        if (noMacros > 0) {
+            text(root, noMacros + " of today's foods only list calories, so protein, carbs and fat are low.", 13);
+        }
+        text(root, nutrientLine(entries, Nutrients.SODIUM), 16);
+        button(root, "Sodium, vitamins and minerals", v -> nutrients());
         button(root, "Add food", v -> search());
         button(root, "Scan barcode", v -> scan());
         button(root, "Build a meal", v -> newMeal());
@@ -159,6 +176,28 @@ public class MainActivity extends Activity {
                             home();
                         })
                         .setNegativeButton("Keep", null).show());
+    }
+
+    private static String nutrientLine(List<LogDb.Entry> entries, int which) {
+        double total = 0;
+        int known = 0;
+        for (LogDb.Entry e : entries) {
+            if (!Double.isNaN(e.nutrients[which])) {
+                total += e.nutrients[which];
+                known++;
+            }
+        }
+        return Nutrients.line(which, total, known, entries.size());
+    }
+
+    private void nutrients() {
+        LinearLayout root = page("nutrients", "Today's nutrients");
+        List<LogDb.Entry> entries = log.entries(LogDb.today());
+        List<String> rows = new ArrayList<>();
+        rows.add("These are general adult Daily Values from the FDA. Your needs may differ, so ask a "
+                + "doctor if you have a health condition. Missing data is not the same as zero.");
+        for (int i = 0; i < Nutrients.COUNT; i++) rows.add(nutrientLine(entries, i));
+        list(root, rows);
     }
 
     private void search() {
@@ -227,7 +266,7 @@ public class MainActivity extends Activity {
         final Runnable show = () -> {
             double n = Text.amount(qty.getText().toString());
             Portion p = (Portion) unit.getSelectedItem();
-            preview.setText(n < 0 || p == null ? "Enter an amount" : Math.round(food.kcal * p.factor * n) + " cal");
+            preview.setText(n < 0 || p == null ? "Enter an amount" : describe(food, p.factor * n));
         };
         qty.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
@@ -250,20 +289,48 @@ public class MainActivity extends Activity {
                     double m = p.factor * n;
                     log.used(food);
                     String line = food.name + " (" + qty.getText().toString().trim() + " x " + p.label + ")";
+                    Food eaten = new Food();
+                    eaten.kcal = food.kcal * m;
+                    eaten.protein = food.protein * m;
+                    eaten.carbs = food.carbs * m;
+                    eaten.fat = food.fat * m;
+                    eaten.hasMacros = food.hasMacros;
+                    eaten.nutrients = Nutrients.scale(food.nutrients, m);
                     if (mealName == null) {
-                        log.add(line, food.kcal * m, food.protein * m, food.carbs * m, food.fat * m);
+                        log.add(line, eaten);
                         Notifier.update(this);
                         home();
                     } else {
+                        addToMeal(eaten);
                         mealLines.add(line);
-                        mealKcal += food.kcal * m;
-                        mealProtein += food.protein * m;
-                        mealCarbs += food.carbs * m;
-                        mealFat += food.fat * m;
                         meal();
                     }
                 })
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    private static String describe(Food food, double m) {
+        String out = Math.round(food.kcal * m) + " cal";
+        if (food.hasMacros) {
+            out += String.format(Locale.US, "\nProtein %.0f g, carbs %.0f g, fat %.0f g",
+                    food.protein * m, food.carbs * m, food.fat * m);
+        } else out += "\nProtein, carbs and fat not listed";
+        double sodium = food.nutrients[Nutrients.SODIUM] * m;
+        return out + "\nSodium " + (Double.isNaN(sodium) ? "not listed" : Nutrients.number(sodium) + " mg");
+    }
+
+    /** A meal's value is unknown if any ingredient's is, so it is never understated. */
+    private void addToMeal(Food f) {
+        if (mealLines.isEmpty()) {
+            mealTotal = f;
+            return;
+        }
+        mealTotal.kcal += f.kcal;
+        mealTotal.protein += f.protein;
+        mealTotal.carbs += f.carbs;
+        mealTotal.fat += f.fat;
+        mealTotal.hasMacros &= f.hasMacros;
+        for (int i = 0; i < Nutrients.COUNT; i++) mealTotal.nutrients[i] += f.nutrients[i];
     }
 
     private void newMeal() {
@@ -276,7 +343,7 @@ public class MainActivity extends Activity {
                     if (n.isEmpty()) return;
                     mealName = n;
                     mealLines.clear();
-                    mealKcal = mealProtein = mealCarbs = mealFat = 0;
+                    mealTotal = new Food();
                     meal();
                 })
                 .setNegativeButton("Cancel", null).show();
@@ -284,14 +351,15 @@ public class MainActivity extends Activity {
 
     private void meal() {
         LinearLayout root = page("meal", mealName);
-        text(root, Math.round(mealKcal) + " cal in one meal", 18);
+        text(root, Math.round(mealTotal.kcal) + " cal in one meal", 18);
         button(root, "Add ingredient", v -> search());
         button(root, "Save meal", v -> {
             if (mealLines.isEmpty()) {
                 toast("Add at least one ingredient first");
                 return;
             }
-            log.addCustom(mealName, mealKcal, mealProtein, mealCarbs, mealFat);
+            mealTotal.name = mealName;
+            log.addCustom(mealTotal, null);
             toast("Saved. Find it under Add food, then enter how many you ate.");
             mealName = null;
             home();
@@ -351,6 +419,10 @@ public class MainActivity extends Activity {
         EditText protein = input(root, "Protein g (optional)", true);
         EditText carbs = input(root, "Carbs g (optional)", true);
         EditText fat = input(root, "Fat g (optional)", true);
+        EditText sodium = input(root, "Sodium mg (optional)", true);
+        EditText fiber = input(root, "Fiber g (optional)", true);
+        EditText sugar = input(root, "Sugars g (optional)", true);
+        EditText satfat = input(root, "Saturated fat g (optional)", true);
         button(root, "Save", v -> {
             Food f = new Food();
             f.name = name.getText().toString().trim();
@@ -362,11 +434,20 @@ public class MainActivity extends Activity {
             f.protein = optional(protein);
             f.carbs = optional(carbs);
             f.fat = optional(fat);
+            f.hasMacros = !blank(protein) || !blank(carbs) || !blank(fat);
+            EditText[] extra = {fiber, sugar, satfat, null, sodium}; // in Nutrients order
+            for (int i = 0; i < extra.length; i++) {
+                if (extra[i] != null && !blank(extra[i])) f.nutrients[i] = optional(extra[i]);
+            }
             log.addCustom(f, barcode);
             if (mealName == null) home();
             else meal();
             if (barcode != null) amount(f);
         });
+    }
+
+    private static boolean blank(EditText e) {
+        return e.getText().toString().trim().isEmpty();
     }
 
     private double optional(EditText e) {
@@ -416,13 +497,16 @@ public class MainActivity extends Activity {
             int keep = Body.maintenance(male, years, weight, height, level);
             int goal = Body.goal(male, years, weight, height, level, choice);
             String note = "";
-            if (choice > 0 && Body.bmi(weight, height) < 18.5) {
+            if (Body.deficit(choice) > 0 && Body.bmi(weight, height) < 18.5) {
                 note = "\n\nYour weight is in the underweight range, so no deficit was set. Please talk to a doctor.";
-            } else if (choice > 0 && keep - goal < 250 * choice) {
+            } else if (Body.deficit(choice) > 0 && keep - goal < Body.deficit(choice)) {
                 note = "\n\nThe cut was made smaller so your goal does not go too low.";
             }
+            int[] aim = Body.macros(goal, weight, choice);
             result.setText("You burn about " + keep + " calories a day.\nYour goal: " + goal
-                    + "\nDeficit: " + (keep - goal) + " a day" + note);
+                    + (goal > keep ? "\nExtra: " + (goal - keep) : "\nDeficit: " + (keep - goal)) + " a day"
+                    + "\nEach day aim for about " + aim[0] + " g protein, " + aim[1] + " g carbs and "
+                    + aim[2] + " g fat." + note);
             saved.edit().putString("age", age.getText().toString()).putString("feet", feet.getText().toString())
                     .putString("inches", inches.getText().toString()).putString("pounds", pounds.getText().toString())
                     .putInt("sex", male ? 1 : 0).putInt("activity", level).putInt("plan", choice)
@@ -534,7 +618,10 @@ public class MainActivity extends Activity {
             Notifier.update(this);
             home();
         });
-        text(root, "Food data: USDA FoodData Central (FNDDS, public domain) and NYC Health Department MenuStat "
-                + "(restaurant items, historical menus). Scanned products: Open Food Facts (openfoodfacts.org, ODbL).", 13);
+        text(root, "Food data: USDA FoodData Central (FNDDS, public domain). Restaurant menus: NutriScan "
+                + "(nutriscan.app/research/fast-food-calories-by-country), Calo Coach Score "
+                + "(caloaiapp.com/coach-score-index) and dailyappslab (github.com/dailyappslab/fast-food-protein-us), "
+                + "all CC BY 4.0. Older restaurant numbers: NYC Health Department MenuStat. Scanned products: "
+                + "Open Food Facts (openfoodfacts.org, ODbL).", 13);
     }
 }

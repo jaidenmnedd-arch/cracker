@@ -34,7 +34,7 @@ final class FoodDb {
         db = SQLiteDatabase.openDatabase(out.getPath(), null, SQLiteDatabase.OPEN_READONLY);
     }
 
-    private static final String SELECT = "SELECT id,name,brand,kcal,protein,carbs,fat FROM food WHERE ";
+    private static final String SELECT = "SELECT id,name,brand,kcal,protein,carbs,fat,nutrients FROM food WHERE ";
 
     /** Plain ingredients (no brand) come before restaurant items; closest names first. */
     List<Food> search(String query, int limit) {
@@ -81,6 +81,8 @@ final class FoodDb {
                 f.protein = c.getDouble(4);
                 f.carbs = c.getDouble(5);
                 f.fat = c.getDouble(6);
+                f.hasMacros = !c.isNull(4) && !c.isNull(5) && !c.isNull(6);
+                f.nutrients = Nutrients.decode(c.getString(7));
                 list.add(f);
             }
         }

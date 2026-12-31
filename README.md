@@ -26,8 +26,14 @@ If the build shows a red X, copy the error text from the failed step and send it
 - Long-press one of your saved foods or meals to delete it. Tap a logged item to remove it.
 
 ## Good to know
-- Restaurant numbers come from a historical dataset, so newer menu items are missing and some
-  recipes have changed. Use the restaurant's own nutrition page and "Create my own food" for those.
+- Most big chains use 2026 menu numbers. Many of those list only calories; the app says
+  "not listed" for the rest instead of counting it as zero. Chains with no current data keep
+  their old numbers and are marked "old".
+- Sodium, vitamins and minerals are compared with the FDA's adult Daily Values. A total can be
+  low when some foods have no number, and the app says how many did.
+- Restaurant data: NutriScan (https://nutriscan.app/research/fast-food-calories-by-country),
+  Calo Coach Score (https://caloaiapp.com/coach-score-index) and dailyappslab
+  (https://github.com/dailyappslab/fast-food-protein-us), all CC BY 4.0.
 - Scanned data is entered by volunteers, so compare it with the label.
 - Reminders can arrive a few minutes late. If they stop, set the app's battery use to Unrestricted.
 - Your log stays on the phone. Uninstalling the app deletes it.

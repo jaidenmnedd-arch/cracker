@@ -1,41 +1,78 @@
 import json, os, sqlite3, tempfile, unittest
-from build_food_db import build
+from build_food_db import NUTRIENTS, build, chain_name
 
 FNDDS = {"SurveyFoods": [
-    {"description": "Milk, whole", "foodNutrients": [{"nutrient": {"number": "208"}, "amount": 60}],
+    {"description": "Milk, whole",
+     "foodNutrients": [{"nutrient": {"number": "208"}, "amount": 60}, {"nutrient": {"number": "307"}, "amount": 40}],
      "foodPortions": [{"portionDescription": "1 cup", "gramWeight": 244},
                       {"portionDescription": "1 fl oz", "gramWeight": 30.5},
                       {"portionDescription": "Quantity not specified", "gramWeight": 244}]},
     {"description": "Rice, white, cooked", "foodNutrients": [{"nutrient": {"number": "208"}, "amount": 129}],
      "foodPortions": [{"portionDescription": "1 cup", "gramWeight": 158}]},
 ]}
-CSV = ("Year,restaurant,Item_Name,Serving_Size,Serving_Size_Unit,Calories,Protein\n"
-       "2018,McDonald's,Big Mac,,,540,25\n"
-       "2021,McDonald's,Big Mac,200,g,550,25\n")
+# Header lines copied from the real files.
+OLD = ("Year,restaurant,Item_Name,Serving_Size,Serving_Size_Unit,Calories,Protein,Sodium\n"
+       "2018,McDonald's,Big Mac,,,540,25,950\n"
+       "2017,Old Diner,Pie,,,400,4,200\n"
+       "2018,Old Diner,Pie,200,g,410,4,210\n")
+PROTEIN = ("chain,item,meal,calories,protein_g,protein_g_per_100_kcal,carbs_g,fat_g,sodium_mg,sugars_g,"
+           "caffeine_mg,note,source,source_url,date_read\n"
+           "McDonald's,Big Mac,lunch,580,25,4.3,45,34,1060,9,,,x,http://x,2026-10-20\n")
+COACH = ("chain,item,calories,protein_g,carbs_g,fat_g,fiber_g,sodium_mg,coach_score,tags,source,verified\n"
+         "Chipotle Mexican Grill,Chicken,180,32,0,7,0,310,87,x,official,yes\n"
+         "Chipotle Mexican Grill,Guess,100,1,1,1,1,1,1,x,estimate,no\n")
+NUTRISCAN = ("chain,country,category,item,kcal,grams,source,retrieved\n"
+             "mcdonalds,US,Burgers,Big Mac,999,,mcdonalds.com,2026-10-21\n"
+             "applebees,US,Appetizers,Mozzarella Sticks,860,,applebees.com,2026-10-21\n"
+             "applebees,GB,Appetizers,Not American,1,,x,2026-10-21\n")
 
 
 class BuildTest(unittest.TestCase):
     def test_build(self):
         with tempfile.TemporaryDirectory() as d:
-            a, b, out = (os.path.join(d, n) for n in ("f.json", "m.csv", "new/o.db"))
-            with open(a, "w") as f:
-                json.dump(FNDDS, f)
-            with open(b, "w") as f:
-                f.write(CSV)
-            self.assertEqual(build(a, b, out), (2, 1))
+            def write(name, text):
+                path = os.path.join(d, name)
+                with open(path, "w") as f:
+                    f.write(text)
+                return path
+
+            out = os.path.join(d, "new/o.db")
+            counts = build(write("f.json", json.dumps(FNDDS)), write("m.csv", OLD), out,
+                           protein=write("p.csv", PROTEIN), coach=write("c.csv", COACH),
+                           nutriscan=write("n.csv", NUTRISCAN))
+            self.assertEqual(counts, {"usda": 2, "recent": 3, "old": 1})
             db = sqlite3.connect(out)
 
             def units(name):
                 return dict(db.execute("SELECT label,factor FROM portion JOIN food ON id=food_id WHERE name=?", (name,)))
+
+            def food(name):
+                kcal, protein, brand, text = db.execute(
+                    "SELECT kcal,protein,brand,nutrients FROM food WHERE name=?", (name,)).fetchone()
+                values = dict(zip(NUTRIENTS, text.split(","))) if text else {}
+                return kcal, protein, brand, values
 
             milk, rice = units("Milk, whole"), units("Rice, white, cooked")
             self.assertIn("mL", milk)
             self.assertNotIn("Quantity not specified", milk)
             self.assertNotIn("mL", rice)
             self.assertAlmostEqual(rice["1 cup"] * 129, 203.82)
-            self.assertEqual(db.execute("SELECT kcal,search FROM food WHERE name='Big Mac'").fetchone(),
-                             (550, "big mac mcdonalds 2021 menu"))
+            self.assertEqual(food("Milk, whole")[3]["sodium"], "40")
+            self.assertEqual(food("Milk, whole")[3]["iron"], "")  # unknown, not zero
+            self.assertEqual(food("Rice, white, cooked")[3], {})
+            # The newer McDonald's number wins and the 2018 one is dropped.
+            self.assertEqual(food("Big Mac")[:3], (580, 25, "McDonald's (2026 menu)"))
+            self.assertEqual(food("Big Mac")[3]["sodium"], "1060")
+            self.assertEqual(food("Chicken")[2], "Chipotle (2026 menu)")
+            self.assertEqual(food("Mozzarella Sticks")[:3], (860, None, "Applebee's (2026 menu)"))
+            self.assertEqual(food("Pie")[:3], (410, 4, "Old Diner (old 2018 numbers)"))
             db.close()
+
+    def test_chain_names(self):
+        for raw, want in (("applebees", "Applebee's"), ("Dunkin' Donuts", "Dunkin'"), ("dunkin", "Dunkin'"),
+                          ("the-cheesecake-factory", "The Cheesecake Factory"),
+                          ("Popeyes Louisiana Kitchen", "Popeyes"), ("Waba Grill", "Waba Grill")):
+            self.assertEqual(chain_name(raw), want)
 
 
 if __name__ == "__main__":

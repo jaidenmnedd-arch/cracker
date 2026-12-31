@@ -22,9 +22,12 @@ jobs:
           curl -fL --retry 3 -o data/fndds.zip https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_json_2024-10-31.zip
           curl -fL --retry 3 -o data/menustat.csv "https://data.cityofnewyork.us/api/v3/views/qgc5-ecnb/export.csv?accessType=DOWNLOAD" \
             || curl -fL --retry 3 -o data/menustat.csv "https://data.cityofnewyork.us/api/views/qgc5-ecnb/rows.csv?accessType=DOWNLOAD"
+          curl -fL --retry 3 -o data/nutriscan.csv https://nutriscan.app/research/fast-food-calories-by-country.csv
+          curl -fL --retry 3 -o data/coach.csv https://caloaiapp.com/coach-score-items.csv
+          curl -fL --retry 3 -o data/protein.csv https://raw.githubusercontent.com/dailyappslab/fast-food-protein-us/main/fast-food-protein-us.csv
           unzip -o data/fndds.zip -d data/fndds
       - name: Build food database
-        run: python3 tools/build_food_db.py data/fndds/*.json data/menustat.csv app/src/main/assets/foods.db
+        run: python3 tools/build_food_db.py data/fndds/*.json data/menustat.csv app/src/main/assets/foods.db --nutriscan data/nutriscan.csv --coach data/coach.csv --protein data/protein.csv
       - name: Build APK
         run: gradle assembleDebug --no-daemon
       - name: Publish APK

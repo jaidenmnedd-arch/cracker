@@ -10,13 +10,18 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
 
 ## Layout
 - `app/src/main/java/com/fuel/tracker/`: MainActivity (all screens), FoodDb (read-only food list),
-  LogDb (user data, schema version 2), Notifier and AlarmReceiver (notifications), Text (parsing, search normalising).
+  LogDb (user data, schema version 3), Notifier and AlarmReceiver (notifications), Text (parsing, search normalising).
 - `OpenFoodFacts.java`: barcode lookup. Scanning uses Google Play services code scanner.
 - Search order: recently picked (`recent` table, keyed by name+brand), own foods, USDA, restaurants.
 - `Body.java`: goal calculator (Mifflin-St Jeor). Keep its safety limits: adults only, at most about
   1 lb a week, floors of 1200/1500 calories, no deficit when underweight.
 - `Workouts.java` (exercises, routines, diagram shapes) and `BodyView.java` (draws and hit-tests it).
-- `tools/build_food_db.py`: FNDDS JSON + MenuStat CSV to `assets/foods.db` (generated, not committed).
+- `Nutrients.java`: fiber, sodium, vitamins, minerals. NaN means unknown and must never be shown or
+  summed as zero. Its order must match `NUTRIENTS` in the converter.
+- Daily protein/carb/fat targets are in `Body.macros`.
+- `tools/build_food_db.py`: FNDDS JSON, three current restaurant CSVs (dailyappslab, then Coach Score
+  "official" rows, then NutriScan calories-only) and MenuStat (only for chains with nothing current)
+  to `assets/foods.db` (generated, not committed). CC BY 4.0 credit must stay in Settings and README.
   `tools/test_build.py` tests it. `norm()` there must match `Text.norm()`.
 - `.github/workflows/build.yml`: downloads data, builds, publishes the APK as a Release.
 
@@ -41,6 +46,15 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
 - 2026-12-30: added the Fitness section at the owner's request. Possible follow-ups: logging
   workouts, more exercises, filtering by equipment.
 
+- 2026-12-30: owner asked for restaurant data from the last two years, micronutrients and daily
+  targets. Added as above, plus a "Build muscle" plan. Compile-checked against stubs only. The new
+  CSV downloads have NOT run yet (the AI's sandbox could not reach those sites); column names were
+  taken from a preview of each file, so check the first Actions build and its item counts.
+- Owner wants to approve any push (limited GitHub usage). Food/drink additions wait in their
+  "Food and drink additions" document until they say so.
+
 ## Reasonable next steps
-1. Fix whatever the phone test turns up (scanner, upgrade from version 1.0).
-2. Export/backup of the log. Editing saved meals. Logging to a past day.
+1. After the owner approves a push: check the Actions log counts, and that upgrading keeps the log.
+2. Ask whether to drop the "old numbers" restaurant entries entirely.
+3. Fix whatever the phone test turns up.
+4. Export/backup of the log. Editing saved meals. Logging to a past day.
