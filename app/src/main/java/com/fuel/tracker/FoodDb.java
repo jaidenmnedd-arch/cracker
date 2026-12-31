@@ -34,20 +34,44 @@ final class FoodDb {
         db = SQLiteDatabase.openDatabase(out.getPath(), null, SQLiteDatabase.OPEN_READONLY);
     }
 
+    private static final String SELECT = "SELECT id,name,brand,kcal,protein,carbs,fat FROM food WHERE ";
+
+    /** Plain ingredients (no brand) come before restaurant items; closest names first. */
     List<Food> search(String query, int limit) {
-        List<Food> list = new ArrayList<>();
         String q = Text.norm(query);
-        if (q.isEmpty()) return list;
+        if (q.isEmpty()) return new ArrayList<>();
         StringBuilder where = new StringBuilder("1");
         List<String> args = new ArrayList<>();
         for (String word : q.split(" ")) {
             where.append(" AND search LIKE ?");
             args.add("%" + word + "%");
         }
-        args.add(q + "%");
-        try (Cursor c = db.rawQuery("SELECT id,name,brand,kcal,protein,carbs,fat FROM food WHERE " + where
-                + " ORDER BY (search LIKE ?) DESC, length(name), name LIMIT " + limit,
-                args.toArray(new String[0]))) {
+        // How USDA names the everyday version of a food: "Bread, white", "Milk, whole", "Rice, cooked, NFS".
+        List<String> everyday = new ArrayList<>();
+        for (String ending : new String[]{"", " nfs", " cooked nfs", " white", " whole", " raw", " whole raw",
+                " white cooked no added fat", " cooked"}) {
+            everyday.add(q + ending);
+        }
+        args.addAll(everyday);
+        args.add(q + ", %");
+        args.add(q + "s, %");
+        args.add(q + " %");
+        args.add("% " + q + " %");
+        return read(SELECT + where + " ORDER BY brand<>'', CASE WHEN search IN (?,?,?,?,?,?,?,?,?) THEN 0"
+                + " WHEN name LIKE ? OR name LIKE ? THEN 1 WHEN search LIKE ? THEN 2"
+                + " WHEN ' '||search||' ' LIKE ? THEN 3 ELSE 4 END, length(name), name LIMIT " + limit,
+                args.toArray(new String[0]));
+    }
+
+    /** Looks a food up by name, because ids change when the food list is rebuilt. */
+    Food find(String name, String brand) {
+        List<Food> list = read(SELECT + "name=? AND brand=? LIMIT 1", new String[]{name, brand});
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    private List<Food> read(String sql, String[] args) {
+        List<Food> list = new ArrayList<>();
+        try (Cursor c = db.rawQuery(sql, args)) {
             while (c.moveToNext()) {
                 Food f = new Food();
                 f.id = c.getLong(0);

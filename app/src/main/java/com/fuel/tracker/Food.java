@@ -6,6 +6,11 @@ final class Food {
     boolean custom;
     String name, brand;
     double kcal, protein, carbs, fat;
+    // Only for scanned products: how much one serving is, in "g" or "ml".
+    double size;
+    String unit = "", serving = "";
+
+    String key() { return name + "\n" + brand; }
 
     @Override public String toString() {
         return name + (brand.isEmpty() ? "" : "\n" + brand);

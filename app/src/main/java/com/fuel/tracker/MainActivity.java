@@ -21,10 +21,18 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.google.mlkit.vision.barcode.common.Barcode;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
+
+import org.json.JSONException;
+
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
     private FoodDb foods;
@@ -62,7 +70,7 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (screen.equals("search") && mealName != null) meal();
+        if ((screen.equals("search") || screen.equals("custom")) && mealName != null) meal();
         else if (!screen.equals("home")) {
             mealName = null;
             home();
@@ -134,8 +142,9 @@ public class MainActivity extends Activity {
         LinearLayout root = page("home", Notifier.summary(this, kcal));
         text(root, String.format(Locale.US, "Protein %.0f g   Carbs %.0f g   Fat %.0f g", protein, carbs, fat), 15);
         button(root, "Add food", v -> search());
+        button(root, "Scan barcode", v -> scan());
         button(root, "Build a meal", v -> newMeal());
-        button(root, "Create my own food", v -> customFood());
+        button(root, "Create my own food", v -> customFood(null));
         button(root, "History", v -> history());
         button(root, "Settings", v -> settings());
         list(root, rows).setOnItemClickListener((parent, view, pos, id) ->
@@ -151,14 +160,24 @@ public class MainActivity extends Activity {
     private void search() {
         LinearLayout root = page("search", mealName == null ? "Add food" : "Add to " + mealName);
         EditText box = input(root, "Search, e.g. rice cooked, or mcdonalds fries", false);
+        button(root, "Scan barcode", v -> scan());
         final List<Food> results = new ArrayList<>();
         final ListView view = list(root, results);
         final ArrayAdapter<?> adapter = (ArrayAdapter<?>) view.getAdapter();
         final Runnable refresh = () -> {
             String q = box.getText().toString();
             results.clear();
-            results.addAll(log.searchCustom(q));
-            if (foods != null && q.trim().length() >= 2) results.addAll(foods.search(q, 100));
+            // Foods picked before go first, then your own, then the built-in list.
+            List<Food> all = new ArrayList<>();
+            for (String[] r : log.recent(q, 20)) {
+                Food f = r[1].equals(LogDb.MINE) ? log.customNamed(r[0])
+                        : foods == null ? null : foods.find(r[0], r[1]);
+                if (f != null) all.add(f);
+            }
+            all.addAll(log.searchCustom(q));
+            if (foods != null && q.trim().length() >= 2) all.addAll(foods.search(q, 200));
+            Set<String> seen = new HashSet<>();
+            for (Food f : all) if (seen.add(f.key())) results.add(f);
             adapter.notifyDataSetChanged();
         };
         box.addTextChangedListener(new TextWatcher() {
@@ -183,7 +202,12 @@ public class MainActivity extends Activity {
 
     private void amount(Food food) {
         List<Portion> portions = new ArrayList<>();
-        if (food.custom) portions.add(new Portion("serving / meal", 1));
+        if (food.custom && food.size > 0) {
+            boolean liquid = food.unit.equals("ml");
+            portions.add(new Portion(food.serving, 1));
+            portions.add(new Portion(liquid ? "mL" : "gram", 1 / food.size));
+            portions.add(new Portion(liquid ? "fl oz" : "ounce (weight)", (liquid ? 29.5735 : 28.3495) / food.size));
+        } else if (food.custom) portions.add(new Portion("serving / meal", 1));
         else portions.addAll(foods.portions(food.id));
 
         LinearLayout box = new LinearLayout(this);
@@ -220,6 +244,7 @@ public class MainActivity extends Activity {
                         return;
                     }
                     double m = p.factor * n;
+                    log.used(food);
                     String line = food.name + " (" + qty.getText().toString().trim() + " x " + p.label + ")";
                     if (mealName == null) {
                         log.add(line, food.kcal * m, food.protein * m, food.carbs * m, food.fat * m);
@@ -270,7 +295,51 @@ public class MainActivity extends Activity {
         list(root, new ArrayList<>(mealLines));
     }
 
-    private void customFood() {
+    private void scan() {
+        GmsBarcodeScannerOptions options = new GmsBarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8,
+                        Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
+                .enableAutoZoom()
+                .build();
+        GmsBarcodeScanning.getClient(this, options).startScan()
+                .addOnSuccessListener(code -> scanned(code.getRawValue()))
+                .addOnFailureListener(e -> toast("Scanner unavailable. Check your internet and try again "
+                        + "in a minute: " + e.getMessage()));
+    }
+
+    private void scanned(String code) {
+        if (code == null || !code.matches("[0-9]+")) return;
+        Food saved = log.byBarcode(code);
+        if (saved != null) {
+            amount(saved);
+            return;
+        }
+        toast("Looking up " + code + "...");
+        String from = screen;
+        new Thread(() -> {
+            Food found = null;
+            boolean failed = false;
+            try {
+                found = OpenFoodFacts.lookup(code);
+            } catch (IOException | JSONException e) {
+                failed = true;
+            }
+            final Food food = found;
+            final boolean error = failed;
+            runOnUiThread(() -> {
+                // Do nothing if the user has moved on while we were waiting.
+                if (isFinishing() || !screen.equals(from)) return;
+                if (error) toast("Could not reach Open Food Facts. Check your internet and scan again.");
+                else if (food == null) {
+                    toast("No nutrition info for this one. Copy it from the label and it will be remembered.");
+                    customFood(code);
+                } else amount(log.addCustom(food, code));
+            });
+        }).start();
+    }
+
+    /** barcode is null unless this follows a scan that found nothing. */
+    private void customFood(String barcode) {
         LinearLayout root = page("custom", "Create my own food");
         text(root, "Enter the values for one serving, as printed on the label.", 15);
         EditText name = input(root, "Name", false);
@@ -279,14 +348,20 @@ public class MainActivity extends Activity {
         EditText carbs = input(root, "Carbs g (optional)", true);
         EditText fat = input(root, "Fat g (optional)", true);
         button(root, "Save", v -> {
-            String n = name.getText().toString().trim();
-            double k = Text.amount(kcal.getText().toString());
-            if (n.isEmpty() || k < 0) {
+            Food f = new Food();
+            f.name = name.getText().toString().trim();
+            f.kcal = Text.amount(kcal.getText().toString());
+            if (f.name.isEmpty() || f.kcal < 0) {
                 toast("A name and calories are needed");
                 return;
             }
-            log.addCustom(n, k, optional(protein), optional(carbs), optional(fat));
-            home();
+            f.protein = optional(protein);
+            f.carbs = optional(carbs);
+            f.fat = optional(fat);
+            log.addCustom(f, barcode);
+            if (mealName == null) home();
+            else meal();
+            if (barcode != null) amount(f);
         });
     }
 
@@ -327,6 +402,6 @@ public class MainActivity extends Activity {
             home();
         });
         text(root, "Food data: USDA FoodData Central (FNDDS, public domain) and NYC Health Department MenuStat "
-                + "(restaurant items, historical menus).", 13);
+                + "(restaurant items, historical menus). Scanned products: Open Food Facts (openfoodfacts.org, ODbL).", 13);
     }
 }

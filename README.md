@@ -15,6 +15,9 @@ If the build shows a red X, copy the error text from the failed step and send it
 
 ## Using it
 - **Add food**: search, pick the food, type how many, pick the measurement.
+- **Scan barcode**: looks the product up in Open Food Facts (needs internet the first time). If it
+  is missing, type in the label once and the app remembers that barcode.
+- Foods you have picked before appear at the top of search.
 - **Build a meal**: name it, add ingredients, save. Later just enter how many of that meal you had.
 - **Create my own food**: copy the numbers from a package label.
 - Long-press one of your saved foods or meals to delete it. Tap a logged item to remove it.
@@ -22,7 +25,7 @@ If the build shows a red X, copy the error text from the failed step and send it
 ## Good to know
 - Restaurant numbers come from a historical dataset, so newer menu items are missing and some
   recipes have changed. Use the restaurant's own nutrition page and "Create my own food" for those.
-- There is no barcode scanner.
+- Scanned data is entered by volunteers, so compare it with the label.
 - Reminders can arrive a few minutes late. If they stop, set the app's battery use to Unrestricted.
 - Your log stays on the phone. Uninstalling the app deletes it.
 - `personal.keystore` signs the app so updates install over the old one. Keep the repository private.
