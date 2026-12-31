@@ -17,8 +17,8 @@ fast food data. Plain Java, framework APIs only, no third-party libraries.
 
 ## Status
 - First version. The data converter passed its test on small made-up samples.
-- Java was only type-checked against hand-written Android stand-ins. **No real Android build and no
-  run on a phone yet.** The real downloads have not been run through the converter yet.
+- Java was only type-checked against hand-written Android stand-ins. **It now builds on GitHub Actions, but there has been no
+  run on a phone yet.** The real data downloads and converts in the build.
 - `LogDb.onUpgrade` is empty: add migrations before changing tables, or the user's log is at risk.
 
 ## Changes
@@ -28,6 +28,8 @@ fast food data. Plain Java, framework APIs only, no third-party libraries.
 
 - 2026-12-30: first Actions build failed because the empty assets folder was not in git;
   the converter now creates it. Data downloads succeeded.
+
+- 2026-12-30: build 2 succeeded and published calories.apk as a Release. Still not tested on a phone.
 
 ## Reasonable next steps
 1. Fix anything the first Actions build or phone test turns up.
