@@ -38,6 +38,7 @@ public class MainActivity extends Activity {
     private FoodDb foods;
     private LogDb log;
     private String screen = "home";
+    private Runnable fitnessBack; // where Back goes from a fitness screen
 
     // The meal being built; mealName is null when not building one.
     private String mealName;
@@ -70,7 +71,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if ((screen.equals("search") || screen.equals("custom")) && mealName != null) meal();
+        if (screen.equals("fitness")) fitnessBack.run();
+        else if ((screen.equals("search") || screen.equals("custom")) && mealName != null) meal();
         else if (!screen.equals("home")) {
             mealName = null;
             home();
@@ -145,6 +147,7 @@ public class MainActivity extends Activity {
         button(root, "Scan barcode", v -> scan());
         button(root, "Build a meal", v -> newMeal());
         button(root, "Create my own food", v -> customFood(null));
+        button(root, "Fitness", v -> fitness());
         button(root, "History", v -> history());
         button(root, "Calorie goal calculator", v -> calculator());
         button(root, "Settings", v -> settings());
@@ -436,6 +439,67 @@ public class MainActivity extends Activity {
         s.setSelection(selected);
         parent.addView(s);
         return s;
+    }
+
+    private void fitness() {
+        LinearLayout root = page("fitness", "Fitness");
+        fitnessBack = this::home;
+        button(root, "Body building", v -> bodyBuilding());
+        button(root, "Common workouts", v -> routines());
+        text(root, "Warm up first, start light, and stop if something hurts sharply.", 15);
+    }
+
+    private void bodyBuilding() {
+        LinearLayout root = page("fitness", "Body building");
+        fitnessBack = this::fitness;
+        text(root, "Tap a muscle", 16);
+        root.addView(new BodyView(this, this::muscle, -1),
+                new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        button(root, "Pick from a list instead", v -> new AlertDialog.Builder(this)
+                .setItems(Workouts.MUSCLES, (d, which) -> muscle(which)).show());
+    }
+
+    private void muscle(int muscle) {
+        LinearLayout root = page("fitness", Workouts.MUSCLES[muscle]);
+        fitnessBack = this::bodyBuilding;
+        List<String> rows = new ArrayList<>();
+        final List<Workouts.Exercise> exercises = Workouts.forMuscle(muscle);
+        for (Workouts.Exercise e : exercises) {
+            rows.add(e.name + "\n" + (e.main == muscle ? "Main target" : "Also works it") + " - " + e.sets);
+        }
+        list(root, rows).setOnItemClickListener((parent, view, pos, id) -> exercise(exercises.get(pos)));
+    }
+
+    private void routines() {
+        LinearLayout root = page("fitness", "Common workouts");
+        fitnessBack = this::fitness;
+        list(root, new ArrayList<>(java.util.Arrays.asList(Workouts.ROUTINE_NAMES)))
+                .setOnItemClickListener((parent, view, pos, id) -> routine(pos));
+    }
+
+    private void routine(int index) {
+        LinearLayout root = page("fitness", Workouts.ROUTINE_NAMES[index]);
+        fitnessBack = this::routines;
+        final List<Workouts.Exercise> exercises = Workouts.routine(index);
+        List<String> rows = new ArrayList<>();
+        for (Workouts.Exercise e : exercises) rows.add(e.name + "\n" + e.sets);
+        list(root, rows).setOnItemClickListener((parent, view, pos, id) -> exercise(exercises.get(pos)));
+    }
+
+    private void exercise(Workouts.Exercise e) {
+        StringBuilder also = new StringBuilder();
+        for (int m : e.also) also.append(also.length() == 0 ? "" : ", ").append(Workouts.MUSCLES[m]);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40, 10, 40, 0);
+        float density = getResources().getDisplayMetrics().density;
+        box.addView(new BodyView(this, null, e.main, e.also), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, (int) (230 * density)));
+        text(box, e.sets + "\n\n" + e.how + "\n\nMain (red): " + Workouts.MUSCLES[e.main]
+                + (also.length() == 0 ? "" : "\nAlso (orange): " + also), 15);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this).setTitle(e.name).setView(scroll).setPositiveButton("Close", null).show();
     }
 
     private void history() {
