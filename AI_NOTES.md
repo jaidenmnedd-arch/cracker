@@ -68,11 +68,11 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
   Build 7 is missing most chains. Fixed by searching for the header line; minimum is now 4,000.
 
 - 2026-12-31: build 8 succeeded and was checked: 6,543 current restaurant items, 9,453 branded, 19
-  additions, no 2017/2018 entries. Fixed afterwards, NOT yet built (pushed with [skip ci]): "Panera"
-  and "Tropicalsmoothie" showing as separate chain names.
+  additions, no 2017/2018 entries. Build 9 adds the merged "Panera"/"Tropicalsmoothie" chain names
+  (6,449 restaurant items, 60 chains) and is the current release.
 
 ## Reasonable next steps
-1. Owner tests build 8 on the phone, including that upgrading keeps the log.
+1. Owner tests build 9 on the phone, including that upgrading keeps the log.
 2. Better data for chains that are calories-only (e.g. Taco Bell, Wendy's, Chick-fil-A: no macros or
    sodium) and thin ones (McDonald's has 62 items).
 3. Fix whatever the phone test turns up.
