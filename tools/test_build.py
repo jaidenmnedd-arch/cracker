@@ -20,6 +20,9 @@ COACH = ("chain,item,calories,protein_g,carbs_g,fat_g,fiber_g,sodium_mg,coach_sc
 NUTRISCAN = ("chain,country,category,item,kcal,grams,source,retrieved\n"
              "mcdonalds,US,Burgers,Big Mac,999,,mcdonalds.com,2026-10-21\n"
              "applebees,US,Appetizers,Mozzarella Sticks,860,,applebees.com,2026-10-21\n"
+             'applebees,US,Kids,"Unclosed quote,300,,applebees.com,2026-10-21\n'
+             "applebees,US,Small,Fries,200,,applebees.com,2026-10-21\n"
+             "applebees,US,Large,Fries,500,,applebees.com,2026-10-21\n"
              "applebees,GB,Appetizers,Not American,1,,x,2026-10-21\n")
 
 
@@ -36,7 +39,7 @@ class BuildTest(unittest.TestCase):
             counts = build(write("f.json", json.dumps(FNDDS)), out,
                            protein=write("p.csv", PROTEIN), coach=write("c.csv", COACH),
                            nutriscan=write("n.csv", NUTRISCAN))
-            self.assertEqual(counts, {"usda": 2, "recent": 3})
+            self.assertEqual(counts, {"usda": 2, "recent": 5})
             db = sqlite3.connect(out)
 
             def units(name):
@@ -61,6 +64,8 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(food("Big Mac")[3]["sodium"], "1060")
             self.assertEqual(food("Chicken")[2], "Chipotle (2026 menu)")
             self.assertEqual(food("Mozzarella Sticks")[:3], (860, None, "Applebee's (2026 menu)"))
+            # Sizes that share a name are both kept, and the line after a bad quote still counts.
+            self.assertEqual((food("Fries (Small)")[0], food("Fries (Large)")[0]), (200, 500))
             db.close()
 
     def test_brands(self):

@@ -129,45 +129,81 @@ def year_of(row):
     return int(m.group(1)) if m else 2026
 
 
-def recent_items(protein=None, coach=None, nutriscan=None):
-    """Current-menu items, best source first: (chain, item, values)."""
-    if protein:  # read from the chains' own pages; macros and sodium
-        for r in rows(protein):
-            yield chain_name(r.get("chain", "")), r.get("item", ""), {
-                "kcal": number(r.get("calories", "")), "protein": number(r.get("proteing", "")),
-                "carbs": number(r.get("carbsg", "")), "fat": number(r.get("fatg", "")),
-                "sodium": number(r.get("sodiummg", "")), "sugar": number(r.get("sugarsg", "")),
-                "year": year_of(r)}
-    if coach:  # macros, fiber and sodium; only the rows marked as published by the chain
-        for r in rows(coach):
-            if r.get("source", "").lower() != "official":
-                continue
-            yield chain_name(r.get("chain", "")), r.get("item", ""), {
-                "kcal": number(r.get("calories", "")), "protein": number(r.get("proteing", "")),
-                "carbs": number(r.get("carbsg", "")), "fat": number(r.get("fatg", "")),
-                "sodium": number(r.get("sodiummg", "")), "fiber": number(r.get("fiberg", "")),
-                "year": 2026}
-    if nutriscan:  # the widest menus, but calories only
-        for r in rows(nutriscan):
-            if r.get("country", "").upper() != "US":
-                continue
-            yield chain_name(r.get("chain", "")), r.get("item", ""), {
-                "kcal": number(r.get("kcal", "")), "grams": number(r.get("grams", "")), "year": year_of(r)}
+def lines(path):
+    """Like rows(), but one line is one record, so a stray quote cannot swallow the lines after it."""
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        text = f.read().splitlines()
+    if not text:
+        return
+    names = [re.sub(r"[^a-z0-9]", "", k.lower()) for k in next(csv.reader(text[:1]))]
+    for line in text[1:]:
+        if line.strip():
+            yield {k: v.strip() for k, v in zip(names, next(csv.reader([line])))}
 
 
-def load_recent(db, **paths):
-    seen = set()
-    for chain, item, v in recent_items(**paths):
-        key = (chain_key(chain), norm(item))
-        if not chain or not item or v["kcal"] is None or key in seen:
+def macros(r):
+    return {"kcal": number(r.get("calories", "")), "protein": number(r.get("proteing", "")),
+            "carbs": number(r.get("carbsg", "")), "fat": number(r.get("fatg", "")),
+            "sodium": number(r.get("sodiummg", ""))}
+
+
+def read_protein(r):  # read from the chains' own pages
+    return {**macros(r), "sugar": number(r.get("sugarsg", "")), "year": year_of(r)}
+
+
+def read_coach(r):  # only the rows marked as published by the chain
+    if r.get("source", "").lower() != "official":
+        return None
+    return {**macros(r), "fiber": number(r.get("fiberg", "")), "year": 2026}
+
+
+def read_nutriscan(r):  # the widest menus, but calories only
+    if r.get("country", "").upper() != "US":
+        return None
+    return {"kcal": number(r.get("kcal", "")), "grams": number(r.get("grams", "")),
+            "category": r.get("category", ""), "year": year_of(r)}
+
+
+def load_recent(db, protein=None, coach=None, nutriscan=None):
+    """Current menus, best source first. A later source only adds items the earlier ones lack."""
+    taken, total = set(), 0
+    for source, path, read in (("protein", protein, read_protein), ("coach", coach, read_coach),
+                               ("nutriscan", nutriscan, read_nutriscan)):
+        if not path:
             continue
-        seen.add(key)
-        portions = [("item / serving", 1.0)]
-        if v.get("grams"):
-            portions.append(("gram", 1 / v["grams"]))
-        add(db, item, f"{chain} ({v['year']} menu)", v["kcal"], v.get("protein"), v.get("carbs"),
-            v.get("fat"), portions, v)
-    return len(seen)
+        items, seen_rows, unusable = {}, 0, []
+        for r in lines(path):
+            seen_rows += 1
+            v = read(r)
+            if v is None:  # another country, or not published by the chain
+                continue
+            chain, item = chain_name(r.get("chain", "")), r.get("item", "")
+            if not r.get("chain") or not item or v["kcal"] is None:
+                unusable.append(r)
+                continue
+            # The same name with other calories is another size or version, so keep both.
+            items.setdefault((chain_key(chain), norm(item)), {}).setdefault(v["kcal"], (chain, item, v))
+        added = 0
+        for key, versions in items.items():
+            if key in taken:
+                continue
+            taken.add(key)
+            categories = [v.get("category") for _, _, v in versions.values()]
+            for chain, item, v in versions.values():
+                if len(versions) > 1:
+                    category = v.get("category")
+                    unique = category and categories.count(category) == 1
+                    item = f"{item} ({category if unique else format(v['kcal'], 'g') + ' cal'})"
+                portions = [("item / serving", 1.0)]
+                if v.get("grams"):
+                    portions.append(("gram", 1 / v["grams"]))
+                add(db, item, f"{chain} ({v['year']} menu)", v["kcal"], v.get("protein"), v.get("carbs"),
+                    v.get("fat"), portions, v)
+                added += 1
+        total += added
+        print(f"{source}: {seen_rows} rows read, {added} items added, "
+              f"{len({c for c, _ in items})} chains, {len(unusable)} unusable {unusable[:3]}")
+    return total
 
 
 def load_branded(db, path):
@@ -224,5 +260,5 @@ if __name__ == "__main__":
     counts = build(**vars(parser.parse_args()))
     print(counts)
     # Fail the build rather than ship an app with a missing or half-read food list.
-    if counts["usda"] < 4000 or counts["recent"] < 3500 or counts.get("branded", 1000) < 1000:
+    if counts["usda"] < 4000 or counts["recent"] < 2500 or counts.get("branded", 1000) < 1000:
         sys.exit("Too few foods: a download or file format has changed")

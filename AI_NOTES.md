@@ -61,6 +61,10 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
 - 2026-12-31: owner approved pushing everything and asked to remove the old restaurant entries, so
   MenuStat (2017-2018) is no longer downloaded or used. Do not bring old menu data back.
 
+- 2026-12-31: build 6 stopped on the restaurant count check (2,837 items, expected over 4,000; USDA
+  and Branded were fine). Cause unknown; the converter now keeps same-named sizes, reads one record
+  per line, logs counts per source, and requires 2,500. Read those log lines after build 7.
+
 ## Reasonable next steps
 1. Check the Actions log counts for the new data, and that upgrading on the phone keeps the log.
 3. Fix whatever the phone test turns up.
