@@ -29,6 +29,8 @@ If the build shows a red X, copy the error text from the failed step and send it
 - Most big chains use 2026 menu numbers. Many of those list only calories; the app says
   "not listed" for the rest instead of counting it as zero. Chains with no current data keep
   their old numbers and are marked "old".
+- Name-brand packaged foods come from USDA Branded Foods. Drinks and snacks you asked for are
+  in `tools/additions.csv`; rows marked "approximate" are rough, so check the can.
 - Sodium, vitamins and minerals are compared with the FDA's adult Daily Values. A total can be
   low when some foods have no number, and the app says how many did.
 - Restaurant data: NutriScan (https://nutriscan.app/research/fast-food-calories-by-country),

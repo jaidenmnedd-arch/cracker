@@ -618,7 +618,7 @@ public class MainActivity extends Activity {
             Notifier.update(this);
             home();
         });
-        text(root, "Food data: USDA FoodData Central (FNDDS, public domain). Restaurant menus: NutriScan "
+        text(root, "Food data: USDA FoodData Central (FNDDS and Branded Foods, public domain). Restaurant menus: NutriScan "
                 + "(nutriscan.app/research/fast-food-calories-by-country), Calo Coach Score "
                 + "(caloaiapp.com/coach-score-index) and dailyappslab (github.com/dailyappslab/fast-food-protein-us), "
                 + "all CC BY 4.0. Older restaurant numbers: NYC Health Department MenuStat. Scanned products: "

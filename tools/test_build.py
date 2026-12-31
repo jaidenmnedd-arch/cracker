@@ -1,4 +1,4 @@
-import json, os, sqlite3, tempfile, unittest
+import json, os, sqlite3, tempfile, unittest, zipfile
 from build_food_db import NUTRIENTS, build, chain_name
 
 FNDDS = {"SurveyFoods": [
@@ -66,6 +66,38 @@ class BuildTest(unittest.TestCase):
             self.assertEqual(food("Chicken")[2], "Chipotle (2026 menu)")
             self.assertEqual(food("Mozzarella Sticks")[:3], (860, None, "Applebee's (2026 menu)"))
             self.assertEqual(food("Pie")[:3], (410, 4, "Old Diner (old 2018 numbers)"))
+            db.close()
+
+    def test_brands(self):
+        files = {
+            "branded_food.csv": "fdc_id,brand_owner,brand_name,subbrand_name,serving_size,serving_size_unit,"
+                                "household_serving_fulltext,market_country,discontinued_date\n"
+                                "1,Mars,SNICKERS,,50,g,1 bar,United States,\n"
+                                "2,Mars,SNICKERS,,50,g,1 bar,United States,\n"
+                                "3,Nobody,Plain,,50,g,,United States,\n"
+                                "4,Faygo Beverages,,,355,MLT,1 can,United States,2025-01-01\n",
+            "food.csv": "fdc_id,description\n1,SNICKERS BAR\n2,SNICKERS BAR\n3,CRACKERS\n4,COLA\n",
+            "food_nutrient.csv": "fdc_id,nutrient_id,amount\n1,1008,400\n2,1008,500\n2,1093,240\n3,1008,1\n",
+        }
+        with tempfile.TemporaryDirectory() as d:
+            z = os.path.join(d, "b.zip")
+            with zipfile.ZipFile(z, "w") as archive:
+                for name, text in files.items():
+                    archive.writestr("top/" + name, text)
+            f, m, out = (os.path.join(d, n) for n in ("f.json", "m.csv", "o.db"))
+            with open(f, "w") as handle:
+                json.dump(FNDDS, handle)
+            with open(m, "w") as handle:
+                handle.write(OLD)
+            extra = os.path.join(os.path.dirname(os.path.abspath(__file__)), "additions.csv")
+            counts = build(f, m, out, branded_zip=z, additions=extra)
+            self.assertEqual((counts["branded"], counts["additions"]), (1, 19))
+            db = sqlite3.connect(out)
+            # Only the newer label, with per-100 g numbers turned into per-serving ones.
+            row = db.execute("SELECT kcal,protein,nutrients FROM food WHERE name='Snickers Bar'").fetchone()
+            self.assertEqual(row[:2], (250, None))
+            self.assertEqual(row[2].split(",")[NUTRIENTS.index("sodium")], "120")
+            self.assertEqual(db.execute("SELECT kcal FROM food WHERE brand='Faygo' AND name='Cola'").fetchone(), (140,))
             db.close()
 
     def test_chain_names(self):

@@ -2,6 +2,7 @@
 """Turns the public datasets into app/src/main/assets/foods.db.
 
 usage: build_food_db.py FNDDS.json MENUSTAT.csv OUT.db [--nutriscan CSV] [--coach CSV] [--protein CSV]
+                        [--branded ZIP] [--additions CSV]
 """
 import argparse
 import csv
@@ -10,6 +11,8 @@ import os
 import re
 import sqlite3
 import sys
+
+import branded
 
 FL_OZ_G = 29.5735  # millilitres in one US fluid ounce
 
@@ -197,7 +200,29 @@ def load_menustat(db, path, covered=frozenset()):
     return len(latest)
 
 
-def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None):
+def load_branded(db, path):
+    count = 0
+    for name, brand, values, label, size, unit in branded.branded_foods(path):
+        add(db, name, brand, values[branded.ENERGY], values.get(branded.PROTEIN), values.get(branded.CARBS),
+            values.get(branded.FAT), branded.serving_portions(label, size, unit),
+            {key: next((values[i] for i in ids if i in values), None) for key, ids in zip(NUTRIENTS, branded.IDS)})
+        count += 1
+    return count
+
+
+def load_additions(db, path):
+    """Foods the app's owner asked for. Blank cells mean "not known"."""
+    count = 0
+    for r in rows(path):
+        label = f"serving ({r['serving']})"
+        add(db, r["name"], r["brand"], number(r["kcal"]), number(r["protein"]), number(r["carbs"]),
+            number(r["fat"]), branded.serving_portions(label, number(r["size"]), r["unit"]),
+            {"sugar": number(r["sugar"]), "sodium": number(r["sodium"])})
+        count += 1
+    return count
+
+
+def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None, branded_zip=None, additions=None):
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)  # git does not keep empty folders
     db = sqlite3.connect(out)
     db.executescript("""
@@ -209,6 +234,10 @@ def build(fndds, menustat, out, protein=None, coach=None, nutriscan=None):
     counts = {"usda": load_usda(db, fndds)}
     counts["recent"], covered = load_recent(db, protein=protein, coach=coach, nutriscan=nutriscan)
     counts["old"] = load_menustat(db, menustat, covered)
+    if branded_zip:
+        counts["branded"] = load_branded(db, branded_zip)
+    if additions:
+        counts["additions"] = load_additions(db, additions)
     db.execute("CREATE INDEX portion_food ON portion(food_id)")
     db.commit()
     db.close()
@@ -221,8 +250,10 @@ if __name__ == "__main__":
         parser.add_argument(name)
     for name in ("--nutriscan", "--coach", "--protein"):
         parser.add_argument(name)
+    parser.add_argument("--branded", dest="branded_zip")
+    parser.add_argument("--additions")
     counts = build(**vars(parser.parse_args()))
     print(counts)
     # Fail the build rather than ship an app with a missing or half-read food list.
-    if counts["usda"] < 4000 or counts["recent"] < 4000 or counts["old"] < 1000:
+    if counts["usda"] < 4000 or counts["recent"] < 4000 or counts["old"] < 1000 or counts.get("branded", 1000) < 1000:
         sys.exit("Too few foods: a download or file format has changed")

@@ -53,6 +53,11 @@ fast food data. Plain Java; the only library is play-services-code-scanner.
 - Owner wants to approve any push (limited GitHub usage). Food/drink additions wait in their
   "Food and drink additions" document until they say so.
 
+- 2026-12-30: brand-name foods (separate commit, needs the owner's explicit OK to push):
+  `tools/branded.py` filters USDA Branded (432 MB download, October 2026) to a brand list, and
+  `tools/additions.csv` holds the items the owner named. Some alcohol values are rough and labelled so.
+  Never tested on the real USDA file; its column names are from memory of the format.
+
 ## Reasonable next steps
 1. After the owner approves a push: check the Actions log counts, and that upgrading keeps the log.
 2. Ask whether to drop the "old numbers" restaurant entries entirely.
