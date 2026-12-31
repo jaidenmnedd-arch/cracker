@@ -26,6 +26,9 @@ fast food data. Plain Java, framework APIs only, no third-party libraries.
 - 2026-12-30: first upload to GitHub (jaidenmnedd-arch/cracker, branch main). Owner tests on an Android
   phone and also uses a Chromebook. Next: confirm the Actions build passes.
 
+- 2026-12-30: first Actions build failed because the empty assets folder was not in git;
+  the converter now creates it. Data downloads succeeded.
+
 ## Reasonable next steps
 1. Fix anything the first Actions build or phone test turns up.
 2. Improve search ranking with the real data.

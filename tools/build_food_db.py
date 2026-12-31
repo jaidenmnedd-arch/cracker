@@ -5,6 +5,7 @@ usage: build_food_db.py FNDDS.json MENUSTAT.csv OUT.db
 """
 import csv
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -98,6 +99,7 @@ def load_menustat(db, path):
 
 
 def build(fndds, menustat, out):
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)  # git does not keep empty folders
     db = sqlite3.connect(out)
     db.executescript("""
         DROP TABLE IF EXISTS food; DROP TABLE IF EXISTS portion;

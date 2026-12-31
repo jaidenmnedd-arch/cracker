@@ -17,7 +17,7 @@ CSV = ("Year,restaurant,Item_Name,Serving_Size,Serving_Size_Unit,Calories,Protei
 class BuildTest(unittest.TestCase):
     def test_build(self):
         with tempfile.TemporaryDirectory() as d:
-            a, b, out = (os.path.join(d, n) for n in ("f.json", "m.csv", "o.db"))
+            a, b, out = (os.path.join(d, n) for n in ("f.json", "m.csv", "new/o.db"))
             with open(a, "w") as f:
                 json.dump(FNDDS, f)
             with open(b, "w") as f:
